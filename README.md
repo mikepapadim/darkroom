@@ -7,9 +7,10 @@ on your own GPU.
 
 <p align="center"><i>Java, a tornado and a beehive, made with Darkroom at 1024 x 1024.</i></p>
 
-![A tiny library in a tree and an old fisherman appear in red darkroom light, and then in colour](media/darkroom.gif)
+![The prompt is typed, the tornado appears in red darkroom light, and then sharp and in colour](media/java-tornado.gif)
 
-[The video](media/darkroom.mp4). Painting is shown 8 times faster than it was on an RTX 3070; the rest is at real speed.
+[The video](media/java-tornado.mp4), and [another one](media/darkroom.mp4) with a library in a tree and an old fisherman. Painting is shown 6 and 8 times
+faster than it was on an RTX 3070, where this picture took 41.6 s.
 
 It is all Java, in one process, on one computer. No Python, no cloud:
 
@@ -72,7 +73,7 @@ The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](che
 
 | 1024 x 1024 on an RTX 3070 | |
 |---|---:|
-| Whole picture, five made on the page | 41.1 to 46.1 s |
+| Whole picture, six made on the page | 41.1 to 46.1 s |
 | One step of the painter, warm | 3.8 s |
 | Developing | about 24 s |
 
