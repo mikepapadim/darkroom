@@ -49,6 +49,23 @@ final class Check {
                     }
                     compare("clean picture", x, numbers("clean.bin"), 0, x.length);
                 }
+                case "speed" -> { // the time of each step at the size of the default picture; with -Djitnn.profile=true, also of each operation
+                    int side = Integer.getInteger("side", 64);
+                    Painter painter = painter();
+                    var random = new java.util.Random(1);
+                    float[] x = new float[side * side * Painter.CHANNELS];
+                    for (int i = 0; i < x.length; i++) {
+                        x[i] = (float) random.nextGaussian();
+                    }
+                    for (int step = 0; step < 3; step++) {
+                        ai.beestream.jitnn.JitnnRuntime.kernelBreakdown();
+                        long began = System.nanoTime();
+                        painter.look(Tensor.of(x, 1, side * side, Painter.CHANNELS), prompt(), 0.7f, side, side).toFloatArray();
+                        System.out.printf("step %d: %.0f ms%n", step + 1, (System.nanoTime() - began) / 1e6);
+                    }
+                    ai.beestream.jitnn.JitnnRuntime.kernelBreakdown().entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1])).limit(16)
+                            .forEach(e -> System.out.printf("%9.1f ms %5d x %s%n", e.getValue()[1] / 1e6, e.getValue()[0], e.getKey()));
+                }
                 case "develop" -> {
                     float[] mine = new Developer(Files.DEVELOPER.path()).develop(numbers("clean.bin"), SIDE, SIDE);
                     compare("pixels", mine, numbers("pixels.bin"), 0, mine.length);
