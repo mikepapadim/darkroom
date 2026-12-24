@@ -5,75 +5,93 @@
 <title>Darkroom</title>
 <link rel="icon" href="data:,">
 <style>
-    :root { color-scheme: dark; --red: #ff4b33; --line: #3b2420; --text: #f7ebe6; --dim: #b89a92; }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: #0d0706; color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
-    main { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 28px; max-width: 1280px; margin: 0 auto; padding: 28px 24px; }
-    h1 { margin: 0; font-size: 34px; letter-spacing: -.02em; }
-    p { color: var(--dim); margin: 6px 0 18px; }
-    textarea, select, input, button { font: inherit; color: inherit; background: #1a0f0d; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
-    textarea { width: 100%; height: 120px; resize: vertical; }
-    button { cursor: pointer; } button:hover { border-color: var(--red); } button:disabled { opacity: .5; cursor: default; }
+    @font-face { font-family: Figtree; src: url(figtree.woff2) format("woff2"); font-weight: 400 800; }
+    :root { color-scheme: dark; --red: #ff4b33; --ground: #0b0807; --panel: #17110f; --raised: #231a17; --text: #f8f1ee; --dim: #ab9b95; }
+    * { box-sizing: border-box; min-width: 0; }
+    body { margin: 0; background: var(--ground); color: var(--text); font: 15px/1.45 Figtree, system-ui, sans-serif; overflow-x: clip; }
+    /* the safelight: the room is red while a picture is in the making */
+    body::before { content: ""; position: fixed; inset: 0; background: radial-gradient(90vw 70vh at 50% -8%, #c21f0ad9, #4d0c04a6 48%, transparent 78%); opacity: 0; transition: opacity 1.2s; pointer-events: none; }
+    body.working::before { opacity: 1; }
+    main { position: relative; display: grid; grid-template: "words stage machine" minmax(calc(100dvh - 44px), auto) / minmax(290px, 340px) minmax(0, 1fr) minmax(280px, 310px); gap: 26px; padding: 22px 26px; max-width: 1760px; margin: 0 auto; }
+    a { color: inherit; text-decoration: none; } a:hover { color: #fff; } button { cursor: pointer; } button:disabled { opacity: .45; cursor: default; }
+    textarea, input, button { font: inherit; color: inherit; border: 0; border-radius: 12px; background: var(--raised); }
     :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
-    .row { display: flex; gap: 10px; margin: 12px 0; } .row label { flex: 1; font-size: 13px; color: var(--dim); } .row select, .row input { width: 100%; display: block; margin-top: 4px; color: var(--text); }
-    #go { width: 100%; background: var(--red); color: #1b0502; border: 0; font-weight: 700; padding: 13px; }
-    #help { display: flex; align-items: center; gap: 8px; margin-top: 6px; } #help button { font-size: 13.5px; padding: 6px 10px; }
-    #help a { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--dim); text-decoration: none; } #help a:hover { color: var(--text); } #help img { border-radius: 6px; }
-    .cpu { min-width: 200px; }
-    #line { display: flex; gap: 12px; margin-bottom: 14px; }
-    .chip { border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: grid; gap: 6px; align-content: start; } .chip b { font-size: 12px; color: var(--dim); font-weight: 600; padding-left: 4px; }
-    .gpu { flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); } .gpu b, #tornado { grid-column: 1 / -1; }
-    .step { display: flex; gap: 9px; align-items: center; padding: 7px 9px; border-radius: 8px; border: 1px solid transparent; font-size: 12.5px; line-height: 1.35; color: var(--dim); text-decoration: none; }
-    .step span { flex: 1; min-width: 0; } .step strong { display: flex; justify-content: space-between; gap: 8px; color: var(--text); font-size: 14px; } .step time { font-weight: 400; font-variant-numeric: tabular-nums; }
-    #line em { font-style: normal; font-weight: 700; color: #ffb39f; } .step em { font-size: 14px; } .step img { width: 34px; height: 34px; border-radius: 7px; object-fit: contain; }
-    .step.on { background: #3a140d; border-color: var(--red); } #tornado { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); text-decoration: none; padding-left: 9px; } #tornado img { height: 30px; }
-    #ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; } #ideas button { font-size: 13.5px; padding: 6px 10px; }
-    #monitor { margin-top: 22px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
-    #monitor h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; font-size: 15px; } #monitor h2 a { font-size: 12.5px; font-weight: 400; color: var(--dim); }
-    #tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .tile { background: #1a0f0d; border-radius: 8px; padding: 7px 9px 5px; font-size: 12px; color: var(--dim); }
-    .tile div { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; } .tile b { color: var(--text); font-size: 13.5px; font-variant-numeric: tabular-nums; } .tile svg { display: block; width: 100%; height: 30px; margin-top: 3px; overflow: visible; }
-    .tile path { vector-effect: non-scaling-stroke; } .tile .trace { fill: none; stroke: #ff7a5c; stroke-width: 2; stroke-linejoin: round; } .tile .under { fill: #ff7a5c; opacity: .13; } .tile .base { stroke: var(--line); stroke-width: 1; } .tile .at { stroke: var(--text); stroke-width: 1; }
-    #facts { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; margin: 10px 2px 0; font-size: 12.5px; } #facts div { display: flex; justify-content: space-between; } #facts dt { color: var(--dim); } #facts dd { margin: 0; font-variant-numeric: tabular-nums; }
-    #paper { position: relative; aspect-ratio: 1; max-height: max(360px, calc(100vh - 290px)); background: #1a0f0d; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 auto; }
-    #paper img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .8s; } #paper img.on { opacity: 1; }
-    #paper.wet::after { content: ""; position: absolute; inset: 0; background: #ff2a10; mix-blend-mode: multiply; opacity: .55; }
-    #status { min-height: 24px; margin: 12px 0; display: flex; gap: 14px; align-items: center; } #status a { color: var(--red); }
-    #wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; } #wall button { padding: 0; border: 0; overflow: hidden; aspect-ratio: 1; } #wall img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    @media (max-width: 1100px) { #line { flex-direction: column; } } @media (max-width: 860px) { main { grid-template-columns: 1fr; } .gpu { grid-template-columns: 1fr; } }
+    #words, #machine { position: relative; z-index: 1; } #words { grid-area: words; display: flex; flex-direction: column; gap: 14px; }
+    h1 { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -.035em; line-height: 1; } #words > p { color: var(--dim); margin: -4px 0 4px; font-size: 16px; }
+    #box { background: var(--panel); border-radius: 18px; padding: 6px; } #box:focus-within { box-shadow: 0 0 0 2px var(--red); }
+    textarea { display: block; width: 100%; height: 190px; resize: vertical; background: none; padding: 12px 12px 4px; font-size: 16px; line-height: 1.5; } textarea:focus-visible { outline: 0; }
+    #help { display: flex; align-items: center; gap: 6px; padding: 6px; flex-wrap: wrap; } #help button { padding: 8px 13px; font-weight: 600; font-size: 14px; } #help button:hover:enabled, #ideas button:hover, .sizes label:hover { background: #36272290; }
+    #help a { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); margin-left: auto; padding-right: 4px; } #help img { border-radius: 6px; }
+    .row { display: flex; gap: 10px; } .sizes { flex: 1; display: flex; margin: 0; padding: 4px; border: 0; border-radius: 14px; background: var(--panel); }
+    .sizes label { flex: 1; text-align: center; padding: 9px 0; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--dim); } .sizes input { position: absolute; opacity: 0; }
+    .sizes label:has(:checked) { background: var(--raised); color: var(--text); } .sizes label:has(:focus-visible) { outline: 2px solid var(--red); }
+    #seed { width: 108px; background: var(--panel); padding: 0 14px; border-radius: 14px; } ::placeholder { color: #8f7f79; }
+    #go { background: var(--red); color: #1b0502; font-weight: 800; font-size: 17px; padding: 16px; border-radius: 16px; transition: background .2s; } #go:hover:enabled { background: #ff6a52; }
+    #ideas { display: flex; flex-wrap: wrap; gap: 7px; } #ideas button { background: var(--panel); font-size: 14px; padding: 8px 13px; border-radius: 99px; color: #dccfca; }
+    #stage { grid-area: stage; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+    #paper { position: relative; width: min(100%, calc(100dvh - 232px)); min-width: min(100%, 340px); aspect-ratio: 1; }
+    #print { position: absolute; inset: 0; border-radius: 20px; overflow: hidden; background: var(--panel); } #paper img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .9s; } #paper #print img.on { opacity: 1; }
+    #paper #glow { filter: blur(70px) saturate(1.3); transform: scale(1.06); } #paper #glow.on { opacity: .42; } .working #paper #glow { opacity: 0; }
+    #print::before { content: "Your picture develops here"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 17px; } .working #print::before { content: ""; }
+    #print::after { content: ""; position: absolute; inset: 0; background: #ff2a10; mix-blend-mode: multiply; opacity: 0; transition: opacity .9s; pointer-events: none; } #paper.wet #print::after { opacity: .55; }
+    #print:fullscreen { border-radius: 0; background: #000; } #print:fullscreen img { object-fit: contain; }
+    #steps { display: flex; gap: 5px; width: min(100%, calc(100dvh - 232px)); min-width: min(100%, 340px); visibility: hidden; } .working #steps { visibility: visible; } #steps i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff2e; } #steps i.done { background: var(--red); } #steps i.now { background: var(--red); animation: breathe 1.1s ease-in-out infinite alternate; }
+    @keyframes breathe { from { opacity: .3; } }
+    #status { min-height: 38px; display: flex; gap: 14px; align-items: center; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; } #status a, #status button { background: var(--raised); padding: 8px 16px; border-radius: 99px; font-size: 14px; font-weight: 600; } #status a:hover, #status button:hover { background: #3a2a25; }
+    #wall { width: 100%; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 3px; margin-top: auto; } #wall button { flex: none; width: 76px; height: 76px; padding: 0; overflow: hidden; border-radius: 12px; opacity: .72; transition: opacity .2s; } #wall button:hover, #wall button:focus-visible { opacity: 1; } #wall img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    #machine { grid-area: machine; display: flex; flex-direction: column; gap: 14px; }
+    #line, #monitor { background: #17110fd9; border-radius: 20px; padding: 14px; }
+    h2 { font-size: 15px; font-weight: 700; margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; } h2 a, h2 span { font-size: 13px; font-weight: 400; color: var(--dim); }
+    .chip { display: grid; gap: 2px; } .chip + .chip { margin-top: 12px; } .chip h2 { padding: 0 4px 4px; }
+    .step { display: flex; gap: 11px; align-items: center; padding: 7px 8px; border-radius: 13px; font-size: 13px; line-height: 1.35; color: var(--dim); transition: background .3s; } .step span { flex: 1; } .step strong { display: flex; justify-content: space-between; color: var(--text); font-size: 15px; } .step time { font-variant-numeric: tabular-nums; font-weight: 600; }
+    .step em { font-style: normal; font-weight: 700; color: #ffb39f; } .step img { width: 36px; height: 36px; border-radius: 10px; object-fit: contain; } .step.on { background: var(--red); color: #2b0903; } .step.on strong, .step.on em { color: #1b0502; }
+    #tornado { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.3; color: var(--dim); padding: 8px 8px 0; } #tornado img { height: 24px; }
+    #tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; } .tile { background: var(--raised); border-radius: 13px; padding: 9px 11px 8px; font-size: 13px; color: var(--dim); }
+    .tile span, .tile b { display: block; white-space: nowrap; } .tile b { color: var(--text); font-size: 18px; line-height: 1.25; font-variant-numeric: tabular-nums; } .tile svg { display: block; width: 100%; height: 26px; margin-top: 5px; overflow: visible; }
+    .tile path { vector-effect: non-scaling-stroke; } .trace { fill: none; stroke: #ff7a5c; stroke-width: 2; stroke-linejoin: round; } .under { fill: #ff7a5c; opacity: .15; } .base { stroke: #46352f; stroke-width: 1; } .at { stroke: var(--text); stroke-width: 1; }
+    #facts { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 16px; margin: 10px 4px 0; font-size: 13px; } #facts div { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; } #facts dt { color: var(--dim); } #facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+    @media (max-width: 1180px) { main { grid-template: "words stage" auto "machine machine" auto / 300px minmax(0, 1fr); } #machine { flex-direction: row; } #machine > * { flex: 1; } }
+    @media (max-width: 780px) { main { grid-template: "words" "stage" "machine" / minmax(0, 1fr); padding: 18px 16px; } #machine { flex-direction: column; } textarea { height: 150px; } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 <main>
-    <section>
+    <section id="words">
         <h1>Darkroom</h1>
         <p>Describe a photograph. Java paints it on your GPU, and nothing leaves this computer.</p>
-        <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
-        <div id="help"><button id="describe">Describe it for me</button><button id="undo" hidden>Back to my words</button><a href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener" title="Written on the CPU by jinfer, from Quixotic AI"><img src="jinfer.png" alt="" width="28" height="28">jinfer</a></div>
-        <div class="row">
-            <label>Size<select id="size"><option value="512">512, quick</option><option value="768">768</option><option value="1024" selected>1024, best</option></select></label>
-            <label>Seed<input id="seed" inputmode="numeric" placeholder="random"></label>
+        <div id="box">
+            <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
+            <div id="help"><button id="describe">Describe it for me</button><button id="undo" hidden>Back to my words</button><a href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener" title="Written on the CPU by jinfer, from Quixotic AI"><img src="jinfer.png" alt="" width="24" height="24">jinfer</a></div>
         </div>
-        <button id="go">Make the picture</button>
+        <div class="row">
+            <fieldset class="sizes" id="size" aria-label="Size of the picture"><label><input type="radio" name="size" value="512">512</label><label><input type="radio" name="size" value="768">768</label><label><input type="radio" name="size" value="1024" checked>1024</label></fieldset>
+            <input id="seed" inputmode="numeric" placeholder="Any seed" aria-label="Seed: the same number gives the same picture" title="The same seed and words give the same picture">
+        </div>
+        <button id="go" title="Ctrl + Enter">Make the picture</button>
         <div id="ideas"></div>
+    </section>
+    <section id="stage">
+        <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""></div></div>
+        <div id="steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="status" role="status"></div>
+        <div id="wall"></div>
+    </section>
+    <section id="machine">
+        <div id="line" aria-label="What runs where">
+            <div class="chip cpu"><h2>CPU</h2>
+                <a class="step" id="s-describe" href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener"><img src="jinfer.png" alt=""><span><strong>Describe<time></time></strong><em>jinfer</em> Qwen3.5 4B</span></a>
+            </div>
+            <div class="chip gpu"><h2>GPU <span id="card"></span></h2>
+                <a class="step" id="s-read" href="https://github.com/beestream-ai/jitNN" target="_blank" rel="noopener"><img src="jitnn.svg" alt=""><span><strong>Read<time></time></strong><em>jitNN</em> Qwen3 4B</span></a>
+                <a class="step" id="s-paint" href="https://github.com/beestream-ai/jitNN" target="_blank" rel="noopener"><img src="jitnn.svg" alt=""><span><strong>Paint<time></time></strong><em>jitNN</em> FLUX.2 klein 4B</span></a>
+                <a class="step" id="s-develop" href="https://github.com/beestream-ai/jitNN" target="_blank" rel="noopener"><img src="jitnn.svg" alt=""><span><strong>Develop<time></time></strong><em>jitNN</em> FLUX.2 decoder</span></a>
+                <a id="tornado" href="https://github.com/beehive-lab/TornadoVM" target="_blank" rel="noopener"><img src="tornadovm.png" alt="TornadoVM"><span>runs this Java on the GPU</span></a>
+            </div>
+        </div>
         <div id="monitor" hidden>
-            <h2>Monitor <a href="q/metrics" target="_blank">all numbers from Quarkus</a></h2>
+            <h2>Quarkus monitor <a href="q/metrics" target="_blank">all numbers</a></h2>
             <div id="tiles"></div>
             <dl id="facts"></dl>
         </div>
-    </section>
-    <section>
-        <div id="line" aria-label="What runs where">
-            <div class="chip cpu"><b>CPU</b>
-                <a class="step" id="s-describe" href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener"><img src="jinfer.png" alt=""><span><strong>Describe<time></time></strong>Qwen3.5 4B<br><em>jinfer</em></span></a>
-            </div>
-            <div class="chip gpu"><b id="card">GPU</b>
-                <a class="step" id="s-read" href="https://github.com/beestream-ai/jitNN" target="_blank" rel="noopener"><img src="jitnn.svg" alt=""><span><strong>Read<time></time></strong>Qwen3 4B<br><em>jitNN</em></span></a>
-                <a class="step" id="s-paint" href="https://github.com/beestream-ai/jitNN" target="_blank" rel="noopener"><img src="jitnn.svg" alt=""><span><strong>Paint<time></time></strong>FLUX.2 klein 4B<br><em>jitNN</em></span></a>
-                <a class="step" id="s-develop" href="https://github.com/beestream-ai/jitNN" target="_blank" rel="noopener"><img src="jitnn.svg" alt=""><span><strong>Develop<time></time></strong>FLUX.2 decoder<br><em>jitNN</em></span></a>
-                <a id="tornado" href="https://github.com/beehive-lab/TornadoVM" target="_blank" rel="noopener"><img src="tornadovm.png" alt="TornadoVM"><span>turns the Java of jitNN into code for this GPU</span></a>
-            </div>
-        </div>
-        <div id="paper"><img id="rough" alt=""><img id="sharp" alt=""></div>
-        <div id="status" role="status"></div>
-        <div id="wall"></div>
     </section>
 </main>
 <script>
@@ -94,18 +112,21 @@
         $('paper').classList.toggle('wet', wet);
         for (const other of [$('rough'), $('sharp')]) other.classList.toggle('on', other === img);
         img.src = src;
+        if (!wet) { $('glow').src = src; $('glow').classList.add('on'); }
     }
     async function wall() {
+        // the newest picture greets you
         $('wall').replaceChildren(...(await (await fetch('api/pictures')).json()).map(name => {
             const b = document.createElement('button'), i = new Image();
             i.src = 'api/picture/' + name; i.loading = 'lazy'; i.alt = 'Earlier picture'; b.append(i);
             b.onclick = () => { if (!$('go').disabled) { show($('sharp'), i.src, false); saved(i.src, name, ''); } };
             return b;
         }));
+        if (!$('sharp').src && !$('go').disabled) $('wall').firstChild?.click();
     }
     function saved(url, name, text) {
         const a = Object.assign(document.createElement('a'), {href: url, download: 'darkroom-' + name, textContent: 'Save'});
-        $('status').replaceChildren(text, a);
+        $('status').replaceChildren(text, a, Object.assign(document.createElement('button'), {textContent: 'Full screen', onclick: () => $('print').requestFullscreen()}));
     }
     // lights up what is at work, and leaves the time it took
     let working, since;
@@ -115,6 +136,8 @@
         if (id) { $(id).classList.add('on'); $(id).querySelector('time').textContent = ''; since = performance.now(); }
         working = id;
     }
+    function progress(at) { [...$('steps').children].forEach((bar, i) => bar.className = i < at ? 'done' : i === at ? 'now' : ''); }
+    document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('go').disabled) $('go').click(); });
     function rest(...ids) { for (const id of ids) $(id).querySelector('time').textContent = ''; }
     let mine = '';
     $('undo').onclick = () => { $('prompt').value = mine; $('undo').hidden = true; $('prompt').focus(); };
@@ -149,16 +172,17 @@
         const began = performance.now(); let now = 'Starting';
         $('go').disabled = $('describe').disabled = true;
         for (const img of [$('rough'), $('sharp')]) { img.classList.remove('on'); }
-        rest('s-read', 's-paint', 's-develop');
+        rest('s-read', 's-paint', 's-develop'); $('paper').classList.remove('wet'); document.body.classList.add('working'); progress(-1);
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
         try {
             const seed = $('seed').value.trim();
-            const answer = await fetch('api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt: $('prompt').value, size: +$('size').value, seed: /^\d+$/.test(seed) ? +seed : null})});
+            const answer = await fetch('api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt: $('prompt').value, size: +document.querySelector('[name=size]:checked').value, seed: /^\d+$/.test(seed) ? +seed : null})});
             let end;
             await lines(answer, news => {
                 if (news.problem) throw new Error(news.problem);
                 now = news.stage === 'Painting' ? 'Painting, step ' + Math.min(4, news.step + 1) + ' of 4' : news.stage;
                 work({'Reading your words': 's-read', 'Painting': 's-paint', 'Developing': 's-develop'}[news.stage] || null);
+                progress(news.stage === 'Painting' ? 1 + Math.min(3, news.step) : {'Reading your words': 0, 'Developing': 5}[news.stage] ?? -1);
                 if (news.preview) show($('rough'), news.preview, true);
                 if (news.file) end = news;
             });
@@ -171,7 +195,7 @@
             clearInterval(clock);
             $('status').textContent = e.message;
         }
-        work(null);
+        work(null); document.body.classList.remove('working');
         $('go').disabled = $('describe').disabled = false;
     };
     // the monitor: once a second, from the metrics that Quarkus shows
@@ -188,7 +212,7 @@
         if (!Number.isFinite(value)) return;
         const t = tiles[name] ??= (() => {
             const box = document.createElement('div'); box.className = 'tile';
-            box.innerHTML = '<div><span></span><b></b></div><svg viewBox="0 0 59 30" preserveAspectRatio="none" aria-hidden="true"><path class="base" d="M0 30H59"/><path class="under"/><path class="trace"/><path class="at"/></svg>';
+            box.innerHTML = '<span></span><b></b><svg viewBox="0 0 59 30" preserveAspectRatio="none" aria-hidden="true"><path class="base" d="M0 30H59"/><path class="under"/><path class="trace"/><path class="at"/></svg>';
             const made = {box, past: []}; box.querySelector('span').textContent = name; $('tiles').append(box);
             const svg = box.querySelector('svg');
             svg.onpointermove = e => { const r = svg.getBoundingClientRect(); made.ago = Math.round((1 - Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) * (LONG - 1)); draw(made); };
@@ -218,7 +242,7 @@
             tile('Java heap', m('jvm_memory_used_bytes', 'area="heap"'), m('jvm_memory_max_bytes', 'area="heap"') || 1, giga);
             tile('Whole process', m('darkroom_process_memory_bytes'), 24 * GB, giga);
             const requests = m('http_server_requests_seconds_count'), pictures = m('darkroom_step_seconds_count', 'step="develop"'), up = m('process_uptime_seconds');
-            const facts = {'GPU heat': [m('darkroom_gpu_temperature_celsius'), v => v + ' °C'], 'Threads': [m('jvm_threads_live_threads'), v => v], 'Garbage pauses': [m('jvm_gc_pause_seconds_sum') || 0, v => v.toFixed(2) + ' s'],
+            const facts = {'GPU heat': [m('darkroom_gpu_temperature_celsius'), v => v + ' °C'], 'Threads': [m('jvm_threads_live_threads'), v => v], 'GC pauses': [m('jvm_gc_pause_seconds_sum') || 0, v => v.toFixed(2) + ' s'],
                 'Requests': [requests, v => v], 'Pictures': [pictures || 0, v => v], 'Running for': [up, v => v < 90 ? Math.round(v) + ' s' : v < 5400 ? Math.round(v / 60) + ' min' : (v / 3600).toFixed(1) + ' h']};
             $('facts').replaceChildren(...Object.entries(facts).filter(([, [v]]) => Number.isFinite(v)).map(([k, [v, show]]) => {
                 const row = document.createElement('div'); row.append(Object.assign(document.createElement('dt'), {textContent: k}), Object.assign(document.createElement('dd'), {textContent: show(v)})); return row;
@@ -235,7 +259,7 @@
             $('status').textContent = s.problem || s.text;
             if (s.problem) return;
         }
-        if (s.gpu) $('card').textContent = 'GPU, ' + s.gpu;
+        if (s.gpu) $('card').textContent = s.gpu.replace('NVIDIA GeForce ', '');
         if ($('go').disabled) { $('go').disabled = false; $('status').textContent = ''; }
     })();
 </script>

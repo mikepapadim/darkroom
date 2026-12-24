@@ -35,7 +35,7 @@ import jakarta.ws.rs.core.MediaType;
 public class Studio {
 
     private static final Logger LOG = Logger.getLogger("Darkroom");
-    private static final Path GALLERY = Path.of(System.getProperty("user.home"), "Pictures", "darkroom", "made");
+    private static final Path GALLERY = Path.of(System.getProperty("gallery", System.getProperty("user.home") + "/Pictures/darkroom/made"));
     private static final int STEPS = 4;
     private static final Pattern REFUSED = Pattern.compile("\\b(nude|nudes|naked|nsfw|porn\\w*|sex|sexy|sexual\\w*|erotic\\w*|topless|hentai|genital\\w*|lingerie|undress\\w*)\\b", Pattern.CASE_INSENSITIVE);
 
