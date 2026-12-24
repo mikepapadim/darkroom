@@ -5,10 +5,10 @@
 Describe a photograph, and watch it develop: rough and red after a few seconds, sharp and in colour at the end. 1024 x 1024 pixels, painted by Java
 on your own GPU.
 
-![The prompt is typed, the tornado appears in red darkroom light, and then sharp and in colour. Beside it, the page shows which library works on the CPU or the GPU, and live numbers from Quarkus](media/java-tornado.gif)
+![Four drafts of a purple tornado rising from a coffee cup develop in red darkroom light. One is printed large, then a sentence turns it into a stormy night with lightning. Beside it, the page shows which library works, and live numbers from Quarkus](media/java-tornado.gif)
 
-[The video](media/java-tornado.mp4), at twice the speed: this picture took 18.5 s on an RTX 3070. [An older one](media/darkroom.mp4) has a library in a
-tree and an old fisherman, on the first version of the page.
+[The video](media/java-tornado.mp4), with the waiting at 8 times the speed: four drafts in 23.7 s, a large print of the best in 16.6 s, and "Make it a stormy night with
+bright lightning in the sky" in 27.2 s, on an RTX 3070. [An older one](media/darkroom.mp4) has a library in a tree and an old fisherman, on the first version of the page.
 
 Four neural networks run in one Java process: three on the GPU, and one on the CPU. No Python, no cloud:
 
