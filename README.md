@@ -30,6 +30,13 @@ draft as its guide, so the picture stays the one you chose and gains detail.
 
 Four drafts of 512 x 512 took 23.7 to 24.0 s on an RTX 3070, a large print 16.3 to 16.9 s ([the video](media/drafts.mp4), painting at 4 times the speed).
 
+## Wide and tall
+
+Pictures can be square, wide (1344 x 768) or tall (768 x 1344). A wide one took 16.8 s on an RTX 3070, about as long as a square one. Drafts, large prints and
+changes keep the shape.
+
+![Wide: a whale of clear glass over a lake at sunrise. Tall: a person with a red umbrella in a rainy street at night](media/shapes.jpg)
+
 ## Change it
 
 Say what should be different, and Java paints the same picture again with that change. Drag the line to compare before and after. Changes can follow each other.
@@ -112,6 +119,8 @@ The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](che
 | Words, after 27 layers | 1.000000 | 0.00000 |
 | Patches, after all four steps | 0.999873 | 0.01596 |
 | First step of a change | 0.999994 | 0.00343 |
+| First step of a wide picture, from an earlier one of another size | 0.999989 | 0.00474 |
+| Pixels of a wide picture | 1.000000 | 0.00043 |
 | Pixels | 1.000000 | 0.00041 |
 
 The painter multiplies in BF16, the type the model was published in, and the library in FP32. With `-Dproducts=F32`, the patches are at 0.999982 and 0.00599.
