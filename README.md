@@ -1,5 +1,7 @@
 # Darkroom: CPU and GPU inference in one JVM
 
+[![build](https://github.com/mikepapadim/darkroom/actions/workflows/build.yml/badge.svg)](https://github.com/mikepapadim/darkroom/actions/workflows/build.yml)
+
 Describe a photograph, and watch it develop: rough and red after a few seconds, sharp and in colour at the end. 1024 x 1024 pixels, painted by Java
 on your own GPU.
 
@@ -53,7 +55,7 @@ Then open http://localhost:8104. The first start downloads 5.3 GB of networks to
 description another 2.7 GB. TornadoVM comes from Maven Central;
 there is no SDK to install. Without JBang: clone this repository and use `./run.sh`, with JDK 25.
 
-You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held 19 GB after several pictures here. A picture of 1024 x 1024
+You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held up to 15 GB here. A picture of 1024 x 1024
 takes up to 7 GB of the GPU, so close what else uses it; Darkroom waits up to a minute for room. Smaller pictures need less. This has only been run on an RTX 3070 so far. There is no Mac version yet.
 
 The page has a monitor with the load, memory and power of the GPU, the load of the CPU, and the memory of Java. Its numbers come from
@@ -103,9 +105,9 @@ The painter multiplies in BF16, the type the model was published in, and the lib
 
 | 1024 x 1024 on an RTX 3070 | |
 |---|---:|
-| Whole picture, three in a row | 21.1, 18.4 and 18.2 s |
+| Whole picture, three in a row | 20.8, 17.0 and 17.2 s |
 | One step of the painter, warm | 1.8 s |
-| Reading, painting and developing, for the third | 3.7 + 10.9 + 3.6 s |
+| Reading, painting and developing, for the third | 3.1 + 10.4 + 3.7 s |
 
 The first version took 41 s. Two changes made the difference:
 
@@ -114,7 +116,8 @@ The first version took 41 s. Two changes made the difference:
 - **The painter multiplies on the tensor cores**: 1.8 s a step instead of 3.5 s. The profile had shown matrix products in 32 bits, not the unpacking of the
   4-bit weights, which takes 0.06 s. Attention was already in 16 bits; in 32 bits, a step took 20 s.
 
-Next is the first step: about 4 s of it go into loading the weights and compiling the kernels again for every picture.
+The networks stay in the memory of the host between pictures. Copying the painter's 2.6 GB to the GPU takes about 2 s of each picture on this computer, whose
+PCIe link was found to run at generation 1 instead of 4; it should be quicker elsewhere.
 
 ## Please note
 
