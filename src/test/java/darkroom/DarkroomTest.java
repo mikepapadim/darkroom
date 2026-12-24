@@ -58,6 +58,41 @@ class DarkroomTest {
         assertEquals(new Frame(64, 64), Frame.of(1024, null));
     }
 
+    /** The server breaks off twice, falls silent once, and then serves the rest. */
+    @Test
+    void downloadsGoOnAfterABreak(@TempDir Path folder) throws Exception {
+        var bytes = new byte[300_000];
+        new java.util.Random(1).nextBytes(bytes);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/", call -> {
+            int from = Integer.parseInt(call.getRequestHeaders().getFirst("Range").replaceAll("\\D", ""));
+            int time = calls.incrementAndGet();
+            call.sendResponseHeaders(206, bytes.length - from);
+            var out = call.getResponseBody();
+            out.write(bytes, from, time > 3 ? bytes.length - from : 50_000);
+            out.flush();
+            if (time == 3) {
+                java.util.concurrent.locks.LockSupport.parkNanos(5_000_000_000L);
+            }
+            call.close();
+        });
+        server.start();
+        try {
+            var address = java.net.URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/file");
+            Path part = folder.resolve("file.part");
+            long start = System.nanoTime();
+            darkroom.Files.fetch(address, part, bytes.length, share -> {
+            }, 10, 500);
+            assertArrayEquals(bytes, Files.readAllBytes(part));
+            assertEquals(4, calls.get());
+            assertTrue(System.nanoTime() - start < 4_000_000_000L);
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test
     void knowsThePictureBefore() {
         var small = new Frame(32, 32);

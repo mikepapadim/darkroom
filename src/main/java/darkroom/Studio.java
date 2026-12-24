@@ -95,15 +95,41 @@ public class Studio {
     void start(@Observes StartupEvent event) {
         Thread.ofPlatform().name("downloads").daemon().start(() -> {
             try {
-                for (Files file : Files.TO_PAINT) {
-                    file.get(part -> status = new Status(false, "Downloading the networks, " + (file.ordinal() + 1) + " of " + Files.TO_PAINT.size() + ": " + Math.round(part * 100) + " %", "", GPU));
+                String missing = Needs.missing();
+                if (!missing.isEmpty()) {
+                    LOG.error(missing);
+                    status = new Status(false, "", missing, GPU);
+                    return;
                 }
+                download();
                 status = new Status(true, "", "", GPU);
             } catch (IOException | InterruptedException e) {
                 LOG.error("No download", e);
                 status = new Status(false, "", "The download failed: " + e.getMessage() + ". Start Darkroom again to continue it.", GPU);
             }
         });
+    }
+
+    private void download() throws IOException, InterruptedException {
+        long all = Files.TO_PAINT.stream().mapToLong(Files::size).sum();
+        long done = 0;
+        long[] start = {0, 0};
+        for (Files file : Files.TO_PAINT) {
+            long before = done;
+            file.get(part -> {
+                long now = System.nanoTime();
+                long have = before + (long) (part * file.size());
+                if (start[0] == 0) {
+                    start[0] = now;
+                    start[1] = have;
+                }
+                double seconds = (now - start[0]) / 1e9;
+                double left = (all - have) * seconds / Math.max(1, have - start[1]);
+                String time = seconds < 5 ? "" : left < 90 ? ", about a minute left" : ", about " + Math.round(left / 60) + " minutes left";
+                status = new Status(false, String.format(java.util.Locale.ROOT, "Downloading the networks, only this once: %.1f of %.1f GB%s", have / 1e9, all / 1e9, time), "", GPU);
+            });
+            done += file.size();
+        }
     }
 
     @GET

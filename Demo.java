@@ -20,6 +20,7 @@
 //SOURCES src/main/java/darkroom/Frame.java
 //SOURCES src/main/java/darkroom/Kernels.java
 //SOURCES src/main/java/darkroom/Monitor.java
+//SOURCES src/main/java/darkroom/Needs.java
 //SOURCES src/main/java/darkroom/Painter.java
 //SOURCES src/main/java/darkroom/Preview.java
 //SOURCES src/main/java/darkroom/Print.java

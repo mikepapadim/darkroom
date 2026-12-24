@@ -72,29 +72,97 @@ enum Files {
             java.nio.file.Files.delete(part);
             have = 0;
         }
-        try (var client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
-            var request = HttpRequest.newBuilder(from).header("Range", "bytes=" + have + "-").header("User-Agent", "darkroom/1.0").build();
-            var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            if (response.statusCode() != 206 && response.statusCode() != 200) {
-                throw new IOException(name + " could not be downloaded: HTTP " + response.statusCode());
-            }
-            have = response.statusCode() == 206 ? have : 0;
-            try (InputStream in = response.body();
-                    var out = java.nio.file.Files.newOutputStream(part, StandardOpenOption.CREATE, have > 0 ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING)) {
-                var buffer = new byte[1 << 16];
-                for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
-                    out.write(buffer, 0, n);
-                    have += n;
-                    progress.accept((double) have / size);
-                }
-            }
+        long free = java.nio.file.Files.getFileStore(FOLDER).getUsableSpace();
+        if (free < size - have) {
+            throw new IOException(String.format(java.util.Locale.ROOT, "%s needs %.1f GB more in %s, and only %.1f GB are free", name, (size - have) / 1e9, FOLDER, free / 1e9));
         }
+        fetch(from, part, size, progress, 2000, 60_000);
         if (!sha256.equals(sha256(part))) {
             java.nio.file.Files.delete(part);
             throw new IOException("the download of " + name + " is damaged, or the file has changed; start again");
         }
         java.nio.file.Files.move(part, file, StandardCopyOption.REPLACE_EXISTING);
         return file;
+    }
+
+    /**
+     * Downloads the rest of a file. When the connection breaks, or nothing arrives for a while, it goes on where it was; it gives up after eight tries
+     * in a row that brought nothing.
+     *
+     * @param pause   milliseconds before the second try; later ones wait longer, up to 15 times this
+     * @param silence milliseconds without data after which the connection counts as broken
+     */
+    static void fetch(URI from, Path part, long size, DoubleConsumer progress, long pause, long silence) throws IOException, InterruptedException {
+        int failed = 0;
+        for (long have = length(part); have < size; have = length(part)) {
+            try {
+                rest(from, part, have, size, progress, silence);
+            } catch (Refused e) {
+                throw e;
+            } catch (IOException e) {
+                failed = length(part) > have ? 1 : failed + 1;
+                if (failed >= 8) {
+                    throw e;
+                }
+                Thread.sleep(pause * Math.min(15, 1L << failed - 1));
+            }
+        }
+    }
+
+    /** The server answered, and another try would not help. */
+    private static final class Refused extends IOException {
+
+        Refused(String message) {
+            super(message);
+        }
+    }
+
+    private static long length(Path part) throws IOException {
+        return java.nio.file.Files.exists(part) ? java.nio.file.Files.size(part) : 0;
+    }
+
+    private static void rest(URI from, Path part, long have, long size, DoubleConsumer progress, long silence) throws IOException, InterruptedException {
+        var client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(java.time.Duration.ofMillis(silence)).build();
+        var last = new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
+        // closing the client ends a read that waits for ever
+        Thread guard = Thread.ofVirtual().start(() -> {
+            try {
+                while (System.nanoTime() - last.get() < silence * 1_000_000) {
+                    Thread.sleep(Math.max(1, silence / 10));
+                }
+                client.shutdownNow();
+            } catch (InterruptedException e) {
+                // the download has ended
+            }
+        });
+        try {
+            var request = HttpRequest.newBuilder(from).header("Range", "bytes=" + have + "-").header("User-Agent", "darkroom/1.0").build();
+            var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            int status = response.statusCode();
+            if (status >= 500 || status == 429) {
+                throw new IOException("the server answers HTTP " + status);
+            } else if (status != 206 && status != 200) {
+                throw new Refused("the server answers HTTP " + status);
+            }
+            have = status == 206 ? have : 0;
+            try (InputStream in = response.body();
+                    var out = java.nio.file.Files.newOutputStream(part, StandardOpenOption.CREATE, have > 0 ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING)) {
+                var buffer = new byte[1 << 16];
+                for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
+                    last.set(System.nanoTime());
+                    out.write(buffer, 0, n);
+                    have += n;
+                    progress.accept((double) have / size);
+                }
+            }
+        } finally {
+            guard.interrupt();
+            client.shutdownNow();
+        }
+    }
+
+    long size() {
+        return size;
     }
 
     private static String sha256(Path file) throws IOException {
