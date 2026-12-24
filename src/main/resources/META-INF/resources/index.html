@@ -151,7 +151,7 @@
     function open(name, can, small) {
         const url = 'api/picture/' + name; pair(null); show($('sharp'), url, false); saved(url, name, '', small); changeable(can ? name : null);
     }
-    let current = null;
+    let current = null, little = false; // the picture on the paper, and whether it can be printed large
     function changeable(name) { current = name; $('change').hidden = !name; }
     async function wall() {
         // the newest picture greets you
@@ -164,6 +164,7 @@
         if (!$('sharp').src && !$('go').disabled && $('sheet').hidden) $('wall').firstChild?.click();
     }
     function saved(url, name, text, small) {
+        little = small;
         const a = Object.assign(document.createElement('a'), {href: url, download: 'darkroom-' + name, textContent: 'Save'});
         const more = [];
         if (small) more.push(Object.assign(document.createElement('button'), {className: 'main', textContent: 'Print it large', onclick: () => { if (!$('go').disabled) make({from: name, larger: true, seed: +/-(\d+)/.exec(name)[1]}); }}));
@@ -240,7 +241,7 @@
             clearInterval(clock);
             if (order.count) { choose(); $('status').textContent = end.seconds + ' s. Choose a draft.'; } else {
                 show($('sharp'), 'api/picture/' + end.file, false); pair(earlier); changeable(end.file); $('how').value = '';
-                saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed, order.size < 1024);
+                saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed, order.from ? little && !order.larger : order.size < 1024);
             }
             wall();
         } catch (e) {

@@ -21,6 +21,15 @@ Four neural networks run in one Java process: three on the GPU, and one on the C
 
 These four are from Darkroom too.
 
+## Four drafts, one print
+
+Choose "4 drafts" and Java paints four small pictures on one sheet. Pick the best and press "Print it large": the painter makes it again at 1024 x 1024 with the
+draft as its guide, so the picture stays the one you chose and gains detail.
+
+![Four drafts of a fox develop on one sheet; one is chosen and printed large, and a line is dragged between the draft and the print](media/drafts.gif)
+
+Four drafts of 512 x 512 took 23.7 to 24.0 s on an RTX 3070, a large print 16.3 to 16.9 s ([the video](media/drafts.mp4), painting at 4 times the speed).
+
 ## Change it
 
 Say what should be different, and Java paints the same picture again with that change. Drag the line to compare before and after. Changes can follow each other.
