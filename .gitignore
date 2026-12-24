@@ -1,0 +1,7 @@
+trial/sd/
+trial/weights/
+target/
+trial/refenv/
+trial/out/
+trial/ref/*
+!trial/ref/ref.py

@@ -1,0 +1,179 @@
+package darkroom;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+
+import ai.beestream.jitnn.DType;
+import ai.beestream.jitnn.F;
+import ai.beestream.jitnn.Grad;
+import ai.beestream.jitnn.Tensor;
+import ai.beestream.jitnn.gguf.GgufFile;
+import ai.beestream.jitnn.ops.Gguf;
+
+/**
+ * The image transformer of FLUX.2 klein 4B. It looks at a noisy picture and at the prompt, and says
+ * in which direction the clean picture lies. A picture is a grid of patches of 16 x 16 pixels, with
+ * 128 numbers each.
+ */
+final class Painter {
+
+    static final int CHANNELS = 128;
+    private static final int WIDTH = 3072;
+    private static final int HEADS = 24;
+    private static final int HEAD = 128;
+    private static final int INNER = 3 * WIDTH;
+    private static final int DOUBLE = 5;
+    private static final int SINGLE = 20;
+    private static final int TEXT = PromptReader.LENGTH;
+
+    private final GgufFile file;
+    private final Map<String, Tensor> weights = new HashMap<>();
+
+    Painter(Path weights) throws IOException {
+        this.file = GgufFile.open(weights);
+    }
+
+    /** Noise levels from 1 to 0. Larger pictures spend more of their steps on the rough shapes. */
+    static float[] levels(int steps, int patches) {
+        double many = 0.00016927 * patches + 0.45666666;
+        double few = 8.73809524e-05 * patches + 1.89833333;
+        double slope = (many - few) / 190;
+        double mu = patches > 4300 ? many : slope * steps + many - 200 * slope;
+        float[] levels = new float[steps + 1];
+        for (int i = 0; i < steps; i++) {
+            double s = 1 - (double) i / steps;
+            levels[i] = (float) (Math.exp(mu) / (Math.exp(mu) + 1 / s - 1));
+        }
+        return levels;
+    }
+
+    /** One look at the picture [1, rows * cols, 128]; the result has the same shape. */
+    Tensor look(Tensor picture, Tensor prompt, float level, int rows, int cols) {
+        int patches = rows * cols;
+        Tensor[] turn = turns(rows, cols);
+        return Grad.inference(() -> {
+            Tensor time = dense(dense(clock(level), "time_in.in_layer").silu(), "time_in.out_layer").silu();
+            Tensor[] forPicture = dense(time, "double_stream_modulation_img.lin").reshape(1, 1, 6 * WIDTH).chunk(6, 2);
+            Tensor[] forText = dense(time, "double_stream_modulation_txt.lin").reshape(1, 1, 6 * WIDTH).chunk(6, 2);
+            Tensor[] forBoth = dense(time, "single_stream_modulation.lin").reshape(1, 1, 3 * WIDTH).chunk(3, 2);
+
+            Tensor x = dense(picture, "img_in");
+            Tensor text = dense(prompt, "txt_in");
+            for (int i = 0; i < DOUBLE; i++) {
+                String at = "double_blocks." + i + ".";
+                Tensor[] a = questions(moved(x, forPicture[0], forPicture[1]), at + "img_attn.");
+                Tensor[] b = questions(moved(text, forText[0], forText[1]), at + "txt_attn.");
+                Tensor seen = attention(Tensor.cat(2, b[0], a[0]), Tensor.cat(2, b[1], a[1]), Tensor.cat(2, b[2], a[2]), turn);
+                x = x.add(linear(seen.narrow(1, TEXT, patches), at + "img_attn.proj").mul(forPicture[2]));
+                text = text.add(linear(seen.narrow(1, 0, TEXT), at + "txt_attn.proj").mul(forText[2]));
+                x = x.add(think(moved(x, forPicture[3], forPicture[4]), at + "img_mlp.").mul(forPicture[5]));
+                text = text.add(think(moved(text, forText[3], forText[4]), at + "txt_mlp.").mul(forText[5]));
+            }
+            x = Tensor.cat(1, text, x);
+            for (int i = 0; i < SINGLE; i++) {
+                String at = "single_blocks." + i + ".";
+                Tensor[] both = linear(moved(x, forBoth[0], forBoth[1]), at + "linear1").split(2, 3 * WIDTH, 2 * INNER);
+                Tensor[] a = split(both[0], at + "norm.");
+                Tensor out = Tensor.cat(2, attention(a[0], a[1], a[2], turn), gated(both[1]));
+                x = x.add(linear(out, at + "linear2").mul(forBoth[2]));
+            }
+            Tensor[] last = dense(time, "final_layer.adaLN_modulation.1").reshape(1, 1, 2 * WIDTH).chunk(2, 2);
+            return dense(moved(x.narrow(1, TEXT, patches), last[0], last[1]), "final_layer.linear");
+        });
+    }
+
+    private Tensor[] questions(Tensor x, String at) {
+        return split(linear(x, at + "qkv"), at + "norm.");
+    }
+
+    /** Query, key and value [1, heads, words, 128]; the first two are normalised. */
+    private Tensor[] split(Tensor qkv, String norm) {
+        Tensor[] parts = qkv.chunk(3, 2);
+        for (int i = 0; i < 3; i++) {
+            parts[i] = parts[i].reshape(1, qkv.dim(1), HEADS, HEAD).permute(0, 2, 1, 3);
+        }
+        parts[0] = F.rmsNorm(parts[0], weight(norm + "query_norm.scale"), 1e-6f);
+        parts[1] = F.rmsNorm(parts[1], weight(norm + "key_norm.scale"), 1e-6f);
+        return parts;
+    }
+
+    private static Tensor attention(Tensor q, Tensor k, Tensor v, Tensor[] turn) {
+        Tensor seen = F.scaledDotProductAttention(turned(q, turn), turned(k, turn), v, null, false, -1);
+        return seen.permute(0, 2, 1, 3).reshape(1, q.dim(2), WIDTH);
+    }
+
+    private Tensor think(Tensor x, String at) {
+        return linear(gated(linear(x, at + "0")), at + "2");
+    }
+
+    private static Tensor gated(Tensor x) {
+        Tensor[] halves = x.chunk(2, 2);
+        return halves[0].silu().mul(halves[1]);
+    }
+
+    private static Tensor moved(Tensor x, Tensor shift, Tensor scale) {
+        return F.layerNorm(x, Tensor.ones(WIDTH), null, 1e-6f).mul(scale.add(1)).add(shift);
+    }
+
+    /** Neighbouring pairs of numbers are turned by an angle that depends on where the patch is. */
+    private static Tensor turned(Tensor x, Tensor[] turn) {
+        int words = x.dim(2);
+        Tensor[] pair = x.reshape(1, HEADS, words, HEAD / 2, 2).chunk(2, 4);
+        Tensor a = pair[0];
+        Tensor b = pair[1];
+        return Tensor.cat(4, a.mul(turn[0]).sub(b.mul(turn[1])), a.mul(turn[1]).add(b.mul(turn[0]))).reshape(1, HEADS, words, HEAD);
+    }
+
+    private final Map<Long, Tensor[]> turns = new HashMap<>();
+
+    /** Cosine and sine for each word and patch: 16 angles each for time (unused), row, column and place in the text. */
+    private Tensor[] turns(int rows, int cols) {
+        return turns.computeIfAbsent((long) rows << 32 | cols, _ -> {
+            int words = TEXT + rows * cols;
+            float[] cos = new float[words * 64];
+            float[] sin = new float[words * 64];
+            for (int w = 0; w < words; w++) {
+                int patch = w - TEXT;
+                int[] place = {0, patch < 0 ? 0 : patch / cols, patch < 0 ? 0 : patch % cols, patch < 0 ? w : 0};
+                for (int i = 0; i < 64; i++) {
+                    double angle = place[i / 16] * Math.pow(2000, -(i % 16) / 16.0);
+                    cos[w * 64 + i] = (float) Math.cos(angle);
+                    sin[w * 64 + i] = (float) Math.sin(angle);
+                }
+            }
+            return new Tensor[] {Tensor.persistent(Tensor.of(cos, 1, 1, words, 64, 1)), Tensor.persistent(Tensor.of(sin, 1, 1, words, 64, 1))};
+        });
+    }
+
+    private static Tensor clock(float level) {
+        float[] waves = new float[256];
+        for (int i = 0; i < 128; i++) {
+            double angle = level * 1000.0 * Math.exp(-Math.log(10000) * i / 128);
+            waves[i] = (float) Math.cos(angle);
+            waves[128 + i] = (float) Math.sin(angle);
+        }
+        return Tensor.of(waves, 1, 256);
+    }
+
+    private Tensor linear(Tensor x, String name) {
+        return Gguf.linear(x, weight(name + ".weight"), null);
+    }
+
+    /** The few layers that the file keeps in 16 bits. */
+    private Tensor dense(Tensor x, String name) {
+        return F.linear(x, weight(name + ".weight").to(DType.F32), null);
+    }
+
+    private Tensor weight(String name) {
+        return weights.computeIfAbsent(name, n -> {
+            try {
+                return file.tensor(n, true); // mapping needs a field that TornadoVM 8.3.1 no longer has
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+}

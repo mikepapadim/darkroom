@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>demo</groupId>
+    <artifactId>darkroom</artifactId>
+    <version>1.0.0</version>
+    <name>Darkroom: type an idea, get a photograph, in Java on the GPU</name>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <jitnn.version>0.3.0</jitnn.version>
+        <tornadovm.version>8.3.1-jdk22plus</tornadovm.version>
+    </properties>
+
+    <dependencies>
+        <dependency><groupId>ai.beestream</groupId><artifactId>jitnn-core</artifactId><version>${jitnn.version}</version></dependency>
+        <dependency><groupId>ai.beestream</groupId><artifactId>jitnn-nn</artifactId><version>${jitnn.version}</version></dependency>
+        <dependency><groupId>ai.beestream</groupId><artifactId>jitnn-gguf</artifactId><version>${jitnn.version}</version></dependency>
+        <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-api</artifactId><version>${tornadovm.version}</version></dependency>
+        <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-runtime</artifactId><version>${tornadovm.version}</version></dependency>
+        <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-drivers-cuda</artifactId><version>${tornadovm.version}</version></dependency>
+        <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cublas</artifactId><version>${tornadovm.version}</version></dependency>
+        <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cudnn</artifactId><version>${tornadovm.version}</version></dependency>
+    </dependencies>
+</project>
