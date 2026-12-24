@@ -31,7 +31,7 @@ final class Painter {
     private final Weights weights;
 
     Painter(Path weights) throws IOException {
-        this.weights = new Weights(weights);
+        this.weights = new Weights(weights, DType.valueOf(System.getProperty("products", "BF16"))); // the model was published in BF16
         var names = new ArrayList<String>();
         for (int i = 0; i < DOUBLE; i++) {
             for (String part : new String[] {"img_attn.qkv", "img_attn.proj", "img_mlp.0", "img_mlp.2", "txt_attn.qkv", "txt_attn.proj", "txt_mlp.0", "txt_mlp.2"}) {

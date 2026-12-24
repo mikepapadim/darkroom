@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 
+import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
 import ai.beestream.jitnn.Tensor;
@@ -26,7 +27,7 @@ final class PromptReader {
     private final Tokenizer tokenizer;
 
     PromptReader(Path weights, Path tokenizer) throws IOException {
-        this.weights = new Weights(weights);
+        this.weights = new Weights(weights, DType.F32);
         var names = new ArrayList<String>();
         for (int layer = 0; layer < LAYERS; layer++) {
             for (String part : new String[] {"attn_q", "attn_k", "attn_v", "attn_output", "ffn_gate", "ffn_up", "ffn_down"}) {

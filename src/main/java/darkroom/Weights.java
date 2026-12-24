@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
+import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.gguf.GgufFile;
@@ -17,13 +18,15 @@ final class Weights {
     /** Without a GPU, unpacking takes longer than the product, so the unpacked weights stay in memory. */
     private static final boolean UNPACKED = "cpu".equals(System.getProperty("jitnn.backend"));
 
-    /** The products run in BF16 on the tensor cores, and add up in FP32. The model was published in BF16. */
-    private static final ai.beestream.jitnn.DType FORMAT = System.getProperty("format") == null ? null : ai.beestream.jitnn.DType.valueOf(System.getProperty("format"));
-
     private final GgufFile file;
+    private final DType products;
     private final Map<String, Tensor> read = new HashMap<>();
 
-    Weights(Path path) throws IOException {
+    /**
+     * @param products the type of the numbers in {@link #linear}: BF16 runs on the tensor cores and adds up in FP32, FP32 is exact but takes three times longer
+     */
+    Weights(Path path, DType products) throws IOException {
+        this.products = products;
         this.file = GgufFile.open(path);
     }
 
@@ -47,7 +50,16 @@ final class Weights {
     /** The product with a packed weight. */
     Tensor linear(Tensor x, String name) {
         if (!UNPACKED) {
-            return FORMAT != null ? x.to(FORMAT).matmul(Gguf.dequantize(get(name)).to(FORMAT), false, true) : Gguf.linear(x, get(name), null);
+            if (products == DType.F32) {
+                return Gguf.linear(x, get(name), null);
+            }
+            Tensor weight = Gguf.dequantize(get(name)).to(products);
+            int[] shape = x.shape().dims();
+            int last = shape.length - 1;
+            // as a plain table: with a batch in front, even of one, jitNN does not take cuBLAS for these types
+            Tensor y = x.reshape(x.numel() / shape[last], shape[last]).to(products).matmul(weight, false, true);
+            shape[last] = weight.dim(0);
+            return y.reshape(shape);
         }
         return F.linear(x, get(name), null);
     }
