@@ -17,6 +17,9 @@ final class Weights {
     /** Without a GPU, unpacking takes longer than the product, so the unpacked weights stay in memory. */
     private static final boolean UNPACKED = "cpu".equals(System.getProperty("jitnn.backend"));
 
+    /** The products run in BF16 on the tensor cores, and add up in FP32. The model was published in BF16. */
+    private static final boolean BFLOAT = Boolean.getBoolean("bf16");
+
     private final GgufFile file;
     private final Map<String, Tensor> read = new HashMap<>();
 
@@ -44,7 +47,7 @@ final class Weights {
     /** The product with a packed weight. */
     Tensor linear(Tensor x, String name) {
         if (!UNPACKED) {
-            return Gguf.linear(x, get(name), null);
+            return BFLOAT ? x.bfloat16().matmul(Gguf.dequantize(get(name)).bfloat16(), false, true) : Gguf.linear(x, get(name), null);
         }
         return F.linear(x, get(name), null);
     }

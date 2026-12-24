@@ -50,4 +50,11 @@ class DarkroomTest {
         assertTrue(Studio.refused("a Naked man"));
         assertFalse(Studio.refused("a red fox in Essex, sextant on a table"));
     }
+
+    @Test
+    void knowsAFullGpu() {
+        assertTrue(Studio.full(new RuntimeException("running 840 operators: TornadoOutOfMemoryException: Unable to allocate 19.0 MiB")));
+        assertTrue(Studio.full(new RuntimeException("x", new OutOfMemoryError())));
+        assertFalse(Studio.full(new RuntimeException((String) null)));
+    }
 }

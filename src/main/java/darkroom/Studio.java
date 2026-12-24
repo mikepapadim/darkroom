@@ -124,12 +124,23 @@ public class Studio {
             gpu.execute(() -> {
                 try {
                     if (!emitter.isCancelled()) {
-                        work(prompt, size / 16, seed, emitter::emit);
+                        room(size, seed, emitter::emit);
+                        try {
+                            work(prompt, size / 16, seed, emitter::emit);
+                        } catch (RuntimeException e) {
+                            if (!full(e)) {
+                                throw e;
+                            }
+                            LOG.warn("The GPU was full; trying once more");
+                            JitnnRuntime.reset();
+                            room(size, seed, emitter::emit);
+                            work(prompt, size / 16, seed, emitter::emit);
+                        }
                     }
                 } catch (Throwable e) {
                     LOG.error("No picture", e);
                     JitnnRuntime.reset();
-                    emitter.emit(problem("That did not work: " + e.getMessage()));
+                    emitter.emit(problem(full(e) ? "The GPU has too little free memory. Close other programs that use it, or choose a smaller size." : "That did not work: " + e.getMessage()));
                 } finally {
                     waiting.decrementAndGet();
                     emitter.complete();
@@ -162,6 +173,31 @@ public class Studio {
     /** A plain list of words; a local tool with a small conscience, not a safety system. */
     static boolean refused(String prompt) {
         return REFUSED.matcher(prompt).find();
+    }
+
+    /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
+    private void room(int size, long seed, Consumer<News> tell) {
+        double needed = (size > 512 ? 5.6 : 4.0) * (1 << 30);
+        for (int i = 0; i < 60 && monitor.free() < needed; i++) {
+            if (i == 0) {
+                tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, seed, null));
+            }
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    static boolean full(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t.getClass().getSimpleName().contains("OutOfMemory") || String.valueOf(t.getMessage()).contains("OutOfMemory")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void work(String prompt, int side, long seed, Consumer<News> tell) throws IOException {

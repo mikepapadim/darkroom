@@ -57,6 +57,11 @@ public class Monitor {
         registry.timer("darkroom.step", "step", step, "library", library, "processor", processor).record(Duration.ofNanos(nanos));
     }
 
+    /** Memory of the GPU that nothing uses, in bytes; not a number when unknown. */
+    double free() {
+        return memory == null ? Double.NaN : read(memory, 24, 8);
+    }
+
     private void gauge(String name, String unit, String description, ToDoubleFunction<Monitor> value) {
         Gauge.builder(name, this, value).baseUnit(unit).description(description).strongReference(true).register(registry);
     }
