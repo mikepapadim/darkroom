@@ -1,4 +1,4 @@
-# Darkroom
+# Darkroom: CPU and GPU inference in one JVM
 
 Describe a photograph, and watch it develop: rough and red after a few seconds, sharp and in colour at the end. 1024 x 1024 pixels, painted by Java
 on your own GPU.
@@ -8,7 +8,7 @@ on your own GPU.
 [The video](media/java-tornado.mp4), and [another one](media/darkroom.mp4) with a library in a tree and an old fisherman. Painting is shown 6 and 8 times
 faster than it was on an RTX 3070, where this picture took 41 s.
 
-It is all Java, in one process, on one computer. No Python, no cloud:
+Four neural networks run in one Java process: three on the GPU, and one on the CPU. No Python, no cloud:
 
 - **[jitNN](https://github.com/beestream-ai/jitNN)** runs the three networks of FLUX.2 klein 4B: one reads your words, one paints, one develops the pixels.
 - **[TornadoVM](https://github.com/beehive-lab/TornadoVM)** compiles the Java kernels under it for the GPU, and calls cuBLAS.
