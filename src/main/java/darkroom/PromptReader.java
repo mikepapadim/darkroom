@@ -2,6 +2,7 @@ package darkroom;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 import ai.beestream.jitnn.F;
@@ -26,6 +27,13 @@ final class PromptReader {
 
     PromptReader(Path weights, Path tokenizer) throws IOException {
         this.weights = new Weights(weights);
+        var names = new ArrayList<String>();
+        for (int layer = 0; layer < LAYERS; layer++) {
+            for (String part : new String[] {"attn_q", "attn_k", "attn_v", "attn_output", "ffn_gate", "ffn_up", "ffn_down"}) {
+                names.add("blk." + layer + "." + part + ".weight");
+            }
+        }
+        this.weights.prepare(names);
         this.tokenizer = Tokenizer.load(tokenizer);
     }
 

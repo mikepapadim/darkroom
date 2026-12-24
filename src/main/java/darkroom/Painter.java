@@ -2,6 +2,7 @@ package darkroom;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -30,6 +31,17 @@ final class Painter {
 
     Painter(Path weights) throws IOException {
         this.weights = new Weights(weights);
+        var names = new ArrayList<String>();
+        for (int i = 0; i < DOUBLE; i++) {
+            for (String part : new String[] {"img_attn.qkv", "img_attn.proj", "img_mlp.0", "img_mlp.2", "txt_attn.qkv", "txt_attn.proj", "txt_mlp.0", "txt_mlp.2"}) {
+                names.add("double_blocks." + i + "." + part + ".weight");
+            }
+        }
+        for (int i = 0; i < SINGLE; i++) {
+            names.add("single_blocks." + i + ".linear1.weight");
+            names.add("single_blocks." + i + ".linear2.weight");
+        }
+        this.weights.prepare(names);
     }
 
     /** Noise levels from 1 to 0. Larger pictures spend more of their steps on the rough shapes. */

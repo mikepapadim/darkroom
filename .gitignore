@@ -5,3 +5,4 @@ trial/refenv/
 trial/out/
 trial/ref/*
 !trial/ref/ref.py
+gpu.log

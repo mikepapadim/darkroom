@@ -24,6 +24,13 @@ final class Weights {
         this.file = GgufFile.open(path);
     }
 
+    /** Unpacks what {@link #linear} will need. Not while a pass is being recorded: this one ends it. */
+    void prepare(Iterable<String> names) throws IOException {
+        for (String name : UNPACKED ? names : java.util.List.<String>of()) {
+            read.put(name, Tensor.persistent(Tensor.wrap(Gguf.dequantize(file.tensor(name, true)).toFloatArray(), dims(name))));
+        }
+    }
+
     Tensor get(String name) {
         return read.computeIfAbsent(name, n -> {
             try {
@@ -39,14 +46,7 @@ final class Weights {
         if (!UNPACKED) {
             return Gguf.linear(x, get(name), null);
         }
-        Tensor weight = read.computeIfAbsent(name, n -> {
-            try {
-                return Tensor.persistent(Tensor.wrap(Gguf.dequantize(file.tensor(n, true)).toFloatArray(), dims(n)));
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
-        return F.linear(x, weight, null);
+        return F.linear(x, get(name), null);
     }
 
     private int[] dims(String name) {
