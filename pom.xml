@@ -9,11 +9,19 @@
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <quarkus.version>4.0.1</quarkus.version>
         <jitnn.version>0.3.0</jitnn.version>
         <tornadovm.version>8.3.1-jdk22plus</tornadovm.version>
     </properties>
 
+    <dependencyManagement>
+        <dependencies>
+            <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-bom</artifactId><version>${quarkus.version}</version><type>pom</type><scope>import</scope></dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
+        <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-rest-jackson</artifactId></dependency>
         <dependency><groupId>ai.beestream</groupId><artifactId>jitnn-core</artifactId><version>${jitnn.version}</version></dependency>
         <dependency><groupId>ai.beestream</groupId><artifactId>jitnn-nn</artifactId><version>${jitnn.version}</version></dependency>
         <dependency><groupId>ai.beestream</groupId><artifactId>jitnn-gguf</artifactId><version>${jitnn.version}</version></dependency>
@@ -23,4 +31,22 @@
         <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cublas</artifactId><version>${tornadovm.version}</version></dependency>
         <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cudnn</artifactId><version>${tornadovm.version}</version></dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>io.quarkus</groupId>
+                <artifactId>quarkus-maven-plugin</artifactId>
+                <version>${quarkus.version}</version>
+                <extensions>true</extensions>
+                <executions><execution><goals><goal>build</goal></goals></execution></executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration><parameters>true</parameters></configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

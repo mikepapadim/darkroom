@@ -1,0 +1,168 @@
+package darkroom;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
+
+import org.jboss.logging.Logger;
+
+import ai.beestream.jitnn.JitnnRuntime;
+import ai.beestream.jitnn.Tensor;
+import io.smallrye.mutiny.Multi;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+
+/** One picture after another. The three networks take turns on the GPU, since they do not fit together in 8 GB. */
+@ApplicationScoped
+@jakarta.ws.rs.Path("/api")
+public class Studio {
+
+    private static final Logger LOG = Logger.getLogger("Darkroom");
+    private static final Path TRIAL = Path.of(System.getProperty("trial", "trial"));
+    private static final Path GALLERY = Path.of(System.getProperty("user.home"), "Pictures", "darkroom", "made");
+    private static final int STEPS = 4;
+    private static final Pattern REFUSED = Pattern.compile("\\b(nude|nudes|naked|nsfw|porn\\w*|sex|sexy|sexual\\w*|erotic\\w*|topless|hentai|genital\\w*|lingerie|undress\\w*)\\b", Pattern.CASE_INSENSITIVE);
+
+    public record Order(String prompt, int size, Long seed) {
+    }
+
+    /** What the page hears: a stage, a rough picture, or the name of the finished one. */
+    public record News(String stage, int step, double seconds, String preview, String file, long seed, String problem) {
+    }
+
+    private final ExecutorService gpu = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("gpu").daemon().factory());
+    private final Map<String, float[]> prompts = new ConcurrentHashMap<>();
+    private final AtomicLong waiting = new AtomicLong();
+
+    @POST
+    @jakarta.ws.rs.Path("paint")
+    @Produces("application/x-ndjson")
+    public Multi<News> paint(Order order) {
+        String prompt = order.prompt() == null ? "" : order.prompt().strip();
+        int size = Math.clamp(order.size(), 256, 1024) / 256 * 256;
+        long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
+        if (prompt.isEmpty() || prompt.length() > 1500) {
+            return Multi.createFrom().item(problem("Describe the picture in up to 1500 letters."));
+        }
+        if (REFUSED.matcher(prompt).find()) {
+            return Multi.createFrom().item(problem("Darkroom does not make sexual pictures."));
+        }
+        return Multi.createFrom().<News>emitter(emitter -> {
+            if (waiting.getAndIncrement() > 0) {
+                emitter.emit(new News("Waiting for the picture before", 0, 0, null, null, seed, null));
+            }
+            gpu.execute(() -> {
+                try {
+                    if (!emitter.isCancelled()) {
+                        work(prompt, size / 16, seed, emitter::emit);
+                    }
+                } catch (Throwable e) {
+                    LOG.error("No picture", e);
+                    JitnnRuntime.reset();
+                    emitter.emit(problem("That did not work: " + e.getMessage()));
+                } finally {
+                    waiting.decrementAndGet();
+                    emitter.complete();
+                }
+            });
+        });
+    }
+
+    @GET
+    @jakarta.ws.rs.Path("picture/{name}")
+    @Produces("image/png")
+    public byte[] picture(@PathParam("name") String name) throws IOException {
+        Path file = GALLERY.resolve(name);
+        if (!name.matches("[0-9a-z-]+\\.png") || !Files.exists(file)) {
+            throw new NotFoundException();
+        }
+        return Files.readAllBytes(file);
+    }
+
+    @GET
+    @jakarta.ws.rs.Path("pictures")
+    @Produces(MediaType.APPLICATION_JSON)
+    public java.util.List<String> pictures() throws IOException {
+        Files.createDirectories(GALLERY);
+        try (var files = Files.list(GALLERY)) {
+            return files.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".png")).sorted(java.util.Comparator.reverseOrder()).limit(24).toList();
+        }
+    }
+
+    private void work(String prompt, int side, long seed, Consumer<News> tell) throws IOException {
+        long start = System.nanoTime();
+        int patches = side * side;
+        float[] read = prompts.get(prompt);
+        if (read == null) {
+            tell.accept(new News("Reading your words", 0, 0, null, null, seed, null));
+            var reader = new PromptReader(Path.of(System.getProperty("user.home"), ".langchain4j/models/unsloth_Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf"), TRIAL.resolve("ref/tok/tokenizer.json"));
+            read = reader.read(prompt).toFloatArray();
+            reader.release();
+            JitnnRuntime.reset();
+            if (prompts.size() >= 16) {
+                prompts.clear();
+            }
+            prompts.put(prompt, read);
+        }
+        tell.accept(new News("Painting", 0, since(start), null, null, seed, null));
+        var painter = new Painter(TRIAL.resolve("weights/klein-q4km.gguf"));
+        var preview = new Preview();
+        var random = new Random(seed);
+        float[] x = new float[patches * Painter.CHANNELS];
+        for (int i = 0; i < x.length; i++) {
+            x[i] = (float) random.nextGaussian();
+        }
+        Tensor words = Tensor.persistent(Tensor.of(read, 1, PromptReader.LENGTH, read.length / PromptReader.LENGTH));
+        float[] levels = Painter.levels(STEPS, patches);
+        for (int step = 0; step < STEPS; step++) {
+            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), words, levels[step], side, side).toFloatArray();
+            float[] guess = new float[x.length];
+            for (int i = 0; i < x.length; i++) {
+                guess[i] = x[i] - levels[step] * way[i];
+                x[i] += (levels[step + 1] - levels[step]) * way[i];
+            }
+            tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(guess, side, side)), null, seed, null));
+        }
+        painter.release();
+        words.release();
+        JitnnRuntime.reset();
+        tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null));
+        BufferedImage image = Print.image(new Developer(TRIAL.resolve("weights/vae.safetensors")).develop(x, side, side), side * 16);
+        JitnnRuntime.reset();
+        Files.createDirectories(GALLERY);
+        String name = System.currentTimeMillis() + "-" + seed + ".png";
+        Print.write(image, GALLERY.resolve(name), prompt, seed);
+        LOG.infof("%d x %d in %.1f s", side * 16, side * 16, since(start));
+        tell.accept(new News("Done", STEPS, since(start), null, name, seed, null));
+    }
+
+    private static News problem(String text) {
+        return new News("", 0, 0, null, null, 0, text);
+    }
+
+    private static double since(long start) {
+        return Math.round((System.nanoTime() - start) / 1e8) / 10.0;
+    }
+
+    private static String inline(BufferedImage image) throws IOException {
+        var out = new ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", out);
+        return "data:image/png;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+    }
+}

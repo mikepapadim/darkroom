@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Darkroom</title>
+<link rel="icon" href="data:,">
+<style>
+    :root { color-scheme: dark; --red: #ff4b33; --line: #3b2420; --text: #f7ebe6; --dim: #b89a92; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0d0706; color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+    main { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 28px; max-width: 1280px; margin: 0 auto; padding: 28px 24px; }
+    h1 { margin: 0; font-size: 34px; letter-spacing: -.02em; }
+    p { color: var(--dim); margin: 6px 0 18px; }
+    textarea, select, input, button { font: inherit; color: inherit; background: #1a0f0d; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
+    textarea { width: 100%; height: 170px; resize: vertical; }
+    button { cursor: pointer; } button:hover { border-color: var(--red); } button:disabled { opacity: .5; cursor: default; }
+    :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+    .row { display: flex; gap: 10px; margin: 12px 0; } .row label { flex: 1; font-size: 13px; color: var(--dim); } .row select, .row input { width: 100%; display: block; margin-top: 4px; color: var(--text); }
+    #go { width: 100%; background: var(--red); color: #1b0502; border: 0; font-weight: 700; padding: 13px; }
+    #ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; } #ideas button { font-size: 13.5px; padding: 6px 10px; }
+    #paper { position: relative; aspect-ratio: 1; max-height: calc(100vh - 130px); background: #1a0f0d; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 auto; }
+    #paper img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .8s; } #paper img.on { opacity: 1; }
+    #paper.wet::after { content: ""; position: absolute; inset: 0; background: #ff2a10; mix-blend-mode: multiply; opacity: .55; }
+    #status { min-height: 24px; margin: 12px 0; display: flex; gap: 14px; align-items: center; } #status a { color: var(--red); }
+    #wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; } #wall button { padding: 0; border: 0; overflow: hidden; aspect-ratio: 1; } #wall img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+</style>
+<main>
+    <section>
+        <h1>Darkroom</h1>
+        <p>Describe a photograph. Java paints it on your GPU, and nothing leaves this computer.</p>
+        <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
+        <div class="row">
+            <label>Size<select id="size"><option value="512">512, quick</option><option value="768">768</option><option value="1024" selected>1024, best</option></select></label>
+            <label>Seed<input id="seed" inputmode="numeric" placeholder="random"></label>
+        </div>
+        <button id="go">Make the picture</button>
+        <div id="ideas"></div>
+    </section>
+    <section>
+        <div id="paper"><img id="rough" alt=""><img id="sharp" alt=""></div>
+        <div id="status" role="status"></div>
+        <div id="wall"></div>
+    </section>
+</main>
+<script>
+    const $ = id => document.getElementById(id);
+    const ideas = {
+        'Fox in the rain': 'A red fox standing in heavy rain on a mossy forest path at dusk, wet fur with fine droplets, warm rim light from behind, shallow depth of field, 85mm wildlife photograph, sharp eyes, misty dark green background',
+        'Cat on the moon': 'A cat wearing a white astronaut suit with an open helmet, sitting on the surface of the moon, the Earth rising behind it, crisp sunlight, detailed fabric, photorealistic',
+        'Old fisherman': 'Close-up portrait of an elderly fisherman with a weathered face, grey beard and a dark blue wool cap, soft window light from the left, visible skin texture, calm expression, dark background, medium format photograph',
+        'Neon street': 'A narrow rainy street in an old city at night, neon reflections on wet cobblestones, a person with a red umbrella walking away, light fog, cinematic, anamorphic lens',
+        'Pancakes': 'A tall stack of pancakes with melting butter, maple syrup pouring from above, blueberries, on a rustic wooden table, morning light, steam, macro food photograph',
+        'Glass whale': 'A whale made of clear blue glass floating above a calm lake at sunrise, light refracting through its body, mist, mountains, reflection in the water, ultra detailed',
+        'Tiny library': 'A tiny library built inside a hollow tree trunk, warm lamps, hundreds of small books, a spiral staircase, moss and mushrooms outside, tilt-shift photograph',
+    };
+    for (const [name, text] of Object.entries(ideas)) {
+        $('ideas').append(Object.assign(document.createElement('button'), {textContent: name, onclick: () => { $('prompt').value = text; $('prompt').focus(); }}));
+    }
+    function show(img, src, wet) {
+        $('paper').classList.toggle('wet', wet);
+        for (const other of [$('rough'), $('sharp')]) other.classList.toggle('on', other === img);
+        img.src = src;
+    }
+    async function wall() {
+        $('wall').replaceChildren(...(await (await fetch('api/pictures')).json()).map(name => {
+            const b = document.createElement('button'), i = new Image();
+            i.src = 'api/picture/' + name; i.loading = 'lazy'; i.alt = 'Earlier picture'; b.append(i);
+            b.onclick = () => { if (!$('go').disabled) { show($('sharp'), i.src, false); saved(i.src, name, ''); } };
+            return b;
+        }));
+    }
+    function saved(url, name, text) {
+        const a = Object.assign(document.createElement('a'), {href: url, download: 'darkroom-' + name, textContent: 'Save'});
+        $('status').replaceChildren(text, a);
+    }
+    $('go').onclick = async () => {
+        const began = performance.now(); let now = 'Starting';
+        $('go').disabled = true;
+        for (const img of [$('rough'), $('sharp')]) { img.classList.remove('on'); }
+        const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
+        try {
+            const seed = $('seed').value.trim();
+            const answer = await fetch('api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt: $('prompt').value, size: +$('size').value, seed: /^\d+$/.test(seed) ? +seed : null})});
+            const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
+            let rest = '', end;
+            for (let part; !(part = await reader.read()).done;) {
+                const lines = (rest + part.value).split('\n'); rest = lines.pop();
+                for (const line of lines.filter(l => l.trim())) {
+                    const news = JSON.parse(line);
+                    if (news.problem) throw new Error(news.problem);
+                    now = news.stage === 'Painting' ? 'Painting, step ' + Math.min(4, news.step + 1) + ' of 4' : news.stage;
+                    if (news.preview) show($('rough'), news.preview, true);
+                    if (news.file) end = news;
+                }
+            }
+            if (!end) throw new Error('No picture came back.');
+            clearInterval(clock);
+            show($('sharp'), 'api/picture/' + end.file, false);
+            saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed);
+            wall();
+        } catch (e) {
+            clearInterval(clock);
+            $('status').textContent = e.message;
+        }
+        $('go').disabled = false;
+    };
+    $('prompt').value = ideas['Fox in the rain'];
+    wall();
+</script>
+</html>

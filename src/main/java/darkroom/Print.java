@@ -1,10 +1,14 @@
 package darkroom;
 
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Random;
 
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageTypeSpecifier;
+import javax.imageio.metadata.IIOMetadataNode;
 
 import ai.beestream.jitnn.JitnnRuntime;
 import ai.beestream.jitnn.Tensor;
@@ -66,21 +70,56 @@ final class Print {
         long start = System.nanoTime();
         float[] rgb = new Developer(TRIAL.resolve("weights/vae.safetensors")).develop(x, side, side);
         lap("develop", start);
-        int size = side * 16;
-        var picture = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
-        for (int i = 0; i < size * size; i++) {
-            int colour = 0;
-            for (int c = 0; c < 3; c++) {
-                colour = colour << 8 | Math.clamp(Math.round((rgb[c * size * size + i] + 1) * 127.5f), 0, 255);
-            }
-            picture.setRGB(i % size, i / size, colour);
-        }
-        ImageIO.write(picture, "png", Path.of(file).toFile());
+        write(image(rgb, side * 16), Path.of(file), "", 0);
     }
 
     private static long lap(String what, long start) {
         long now = System.nanoTime();
         System.out.printf("%s: %.0f ms%n", what, (now - start) / 1e6);
         return now;
+    }
+
+    static BufferedImage image(float[] rgb, int size) {
+        var picture = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+        int all = size * size;
+        for (int i = 0; i < all; i++) {
+            picture.setRGB(i % size, i / size, colour(rgb[i], rgb[all + i], rgb[2 * all + i]));
+        }
+        return picture;
+    }
+
+    /** Colours from -1 to 1. */
+    static int colour(float red, float green, float blue) {
+        return level(red) << 16 | level(green) << 8 | level(blue);
+    }
+
+    private static int level(float v) {
+        return Math.clamp(Math.round((v + 1) * 127.5f), 0, 255);
+    }
+
+    /** A PNG that says in itself that a computer made it, and from which words. */
+    static void write(BufferedImage image, Path file, String prompt, long seed) throws IOException {
+        var writer = ImageIO.getImageWritersByFormatName("png").next();
+        var data = writer.getDefaultImageMetadata(ImageTypeSpecifier.createFromRenderedImage(image), null);
+        var root = new IIOMetadataNode("javax_imageio_png_1.0");
+        var texts = new IIOMetadataNode("iTXt");
+        for (String[] pair : new String[][] {{"Software", "Darkroom"}, {"Source", "AI-generated image, FLUX.2 klein 4B"}, {"Description", prompt}, {"Seed", String.valueOf(seed)}}) {
+            var text = new IIOMetadataNode("iTXtEntry");
+            text.setAttribute("keyword", pair[0]);
+            text.setAttribute("compressionFlag", "FALSE");
+            text.setAttribute("compressionMethod", "0");
+            text.setAttribute("languageTag", "en");
+            text.setAttribute("translatedKeyword", pair[0]);
+            text.setAttribute("text", pair[1]);
+            texts.appendChild(text);
+        }
+        root.appendChild(texts);
+        data.mergeTree("javax_imageio_png_1.0", root);
+        try (var out = ImageIO.createImageOutputStream(file.toFile())) {
+            writer.setOutput(out);
+            writer.write(new IIOImage(image, null, data));
+        } finally {
+            writer.dispose();
+        }
     }
 }

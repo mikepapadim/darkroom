@@ -19,9 +19,13 @@ import ai.beestream.jitnn.io.SafeTensors;
 /** Develops the painter's patches into pixels: the decoder of FLUX.2. */
 final class Developer {
 
-    private static final int STRIP = Integer.getInteger("strip", 126);
+    private static final int STRIP = Integer.getInteger("strip", 62);
 
-    private final Map<String, Tensor> weights = new HashMap<>();
+    /** Numbers in the memory of the host. */
+    private record Weight(float[] values, int[] dims) {
+    }
+
+    private final Map<String, Weight> weights = new HashMap<>();
     private final float[] mean;
     private final float[] spread;
 
@@ -36,7 +40,7 @@ final class Developer {
                 variance = floats(file, entry.getValue());
             } else if (name.startsWith("decoder.") || name.startsWith("post_quant_conv.")) {
                 int[] dims = java.util.Arrays.stream(entry.getValue().shape()).mapToInt(Math::toIntExact).toArray();
-                weights.put(name, Tensor.persistent(Tensor.of(floats(file, entry.getValue()), dims)));
+                weights.put(name, new Weight(floats(file, entry.getValue()), dims));
             }
         }
         this.mean = mean;
@@ -109,8 +113,8 @@ final class Developer {
     /** Group norm, SiLU and a convolution. The norm looks at the whole picture, so its numbers are counted first. */
     private Planes normalised(Planes x, String norm, String conv) {
         int c = x.channels();
-        float[] weight = weights.get(norm + ".weight").toFloatArray();
-        float[] bias = weights.get(norm + ".bias").toFloatArray();
+        float[] weight = weights.get(norm + ".weight").values();
+        float[] bias = weights.get(norm + ".bias").values();
         float[] scale = new float[c];
         float[] shift = new float[c];
         IntStream.range(0, 32).parallel().forEach(group -> {
@@ -175,14 +179,20 @@ final class Developer {
     }
 
     private Tensor linear(Tensor x, String name) {
-        return F.linear(x, weights.get(name + ".weight"), weights.get(name + ".bias"));
+        return F.linear(x, weight(name + ".weight"), weight(name + ".bias"));
     }
 
     private Tensor norm(Tensor x, String name) {
-        return F.groupNorm(x, 32, weights.get(name + ".weight"), weights.get(name + ".bias"), 1e-6f);
+        return F.groupNorm(x, 32, weight(name + ".weight"), weight(name + ".bias"), 1e-6f);
     }
 
     private Tensor conv(Tensor x, String name, int padding) {
-        return F.conv2d(x, weights.get(name + ".weight"), weights.get(name + ".bias"), 1, padding, 1, 1);
+        return F.conv2d(x, weight(name + ".weight"), weight(name + ".bias"), 1, padding, 1, 1);
+    }
+
+    /** An input, not a constant: layers of the same shape then share one compiled plan. */
+    private Tensor weight(String name) {
+        Weight w = weights.get(name);
+        return Tensor.of(w.values(), w.dims());
     }
 }
