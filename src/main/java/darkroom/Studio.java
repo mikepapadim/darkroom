@@ -57,7 +57,7 @@ public class Studio {
         return "";
     }
 
-    public record Order(String prompt, int size, Long seed, String from) {
+    public record Order(String prompt, Integer size, Long seed, String from) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -107,7 +107,7 @@ public class Studio {
     @Produces("application/x-ndjson")
     public Multi<News> paint(Order order) {
         String prompt = order.prompt() == null ? "" : order.prompt().strip();
-        int size = Math.clamp(order.size(), 256, 1024) / 256 * 256;
+        int size = Math.clamp(order.size() == null ? 1024 : order.size(), 256, 1024) / 256 * 256;
         float[] earlier;
         try {
             earlier = order.from() == null ? null : patches(order.from());
@@ -135,7 +135,7 @@ public class Studio {
             gpu.execute(() -> {
                 try {
                     if (!emitter.isCancelled()) {
-                        room(wanted, seed, emitter::emit);
+                        room(wanted, earlier != null, seed, emitter::emit);
                         try {
                             work(prompt, earlier, order.from(), wanted / 16, seed, emitter::emit);
                         } catch (RuntimeException e) {
@@ -144,7 +144,7 @@ public class Studio {
                             }
                             LOG.warn("The GPU was full; trying once more");
                             JitnnRuntime.reset();
-                            room(wanted, seed, emitter::emit);
+                            room(wanted, earlier != null, seed, emitter::emit);
                             work(prompt, earlier, order.from(), wanted / 16, seed, emitter::emit);
                         }
                     }
@@ -192,8 +192,8 @@ public class Studio {
     }
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
-    private void room(int size, long seed, Consumer<News> tell) {
-        double needed = (size > 512 ? 5.6 : 4.0) * (1 << 30);
+    private void room(int size, boolean change, long seed, Consumer<News> tell) {
+        double needed = (size <= 512 ? 4.0 : change ? 6.2 : 5.6) * (1 << 30);
         for (int i = 0; i < 60 && monitor.free() < needed; i++) {
             if (i == 0) {
                 tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, seed, null));

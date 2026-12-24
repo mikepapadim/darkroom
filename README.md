@@ -19,6 +19,18 @@ Four neural networks run in one Java process: three on the GPU, and one on the C
 
 These four are from Darkroom too.
 
+## Change it
+
+Say what should be different, and Java paints the same picture again with that change. Drag the line to compare before and after. Changes can follow each other.
+
+![A cabin by a lake in summer turns to winter, and then to night, while a line is dragged between before and after](media/change-it.gif)
+
+![The cabin in summer, in winter, and at night with northern lights](media/cabin.jpg)
+
+"Make it deep winter, with snow on the roof and the lake frozen", then "Make it night, with warm light in the windows and green northern lights in the sky". It
+does not always do all you ask: here the lake did not freeze. A change of a 1024 x 1024 picture took 30 and 33 s, and 26 s with words it had read before
+([the video](media/change-it.mp4), painting at 5 times the speed). It works on pictures made with Darkroom, from this version on; you cannot load your own.
+
 ## Describe it for me
 
 Type a few words, press the button, and a language model (Qwen3.5 4B) writes the description while you watch. It runs in jinfer on the CPU, so the GPU stays
@@ -49,7 +61,7 @@ The page has a monitor with the load, memory and power of the GPU, the load of t
 The GPU's numbers count all programs; Java reads them from NVIDIA's library, which comes with the driver.
 
 `PORT` changes the port, `GPU_MEMORY` (6GB) how much of the GPU Java may use, and `DARKROOM_FOLDER` where the networks are.
-The server listens on localhost only. Pictures are saved in `~/Pictures/darkroom/made`.
+The server listens on localhost only. Pictures are saved in `~/Pictures/darkroom/made`, with their patches in a folder beside them (2 MB each), for later changes.
 
 ## Try
 
@@ -65,6 +77,7 @@ A picture is a grid of patches of 16 x 16 pixels, with 128 numbers each. It star
    mind after layers 9, 18 and 27.
 2. [`Painter`](src/main/java/darkroom/Painter.java) is the transformer, with 25 layers. It looks at the noise and the words, and says where the
    clean picture lies. Four such steps are enough.
+   For a change, it also sees the patches of the earlier picture, marked as from another time.
 3. [`Preview`](src/main/java/darkroom/Preview.java) turns the patches into rough colours with one small matrix, for the red picture on the page.
 4. [`Developer`](src/main/java/darkroom/Developer.java) is the decoder, which makes the pixels. Its picture never
    leaves the GPU: [`Kernels`](src/main/java/darkroom/Kernels.java) has the group norm, written in Java with `KernelContext`, and cuDNN does the
@@ -81,6 +94,7 @@ The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](che
 |---|---:|---:|
 | Words, after 27 layers | 1.000000 | 0.00000 |
 | Patches, after all four steps | 0.999873 | 0.01596 |
+| First step of a change | 0.999994 | 0.00343 |
 | Pixels | 1.000000 | 0.00041 |
 
 The painter multiplies in BF16, the type the model was published in, and the library in FP32. With `-Dproducts=F32`, the patches are at 0.999982 and 0.00599.
