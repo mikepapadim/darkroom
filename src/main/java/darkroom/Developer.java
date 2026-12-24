@@ -107,22 +107,20 @@ final class Developer {
         var kept = new HashMap<String, Tensor>();
         try {
             Tensor pixels = Grad.inference(() -> {
-                try (var half = Autocast.enableHalf()) {
-                    Tensor x = Tensor.of(middle, 1, 512, h, w).half();
-                    for (int block = 0; block < 4; block++) {
-                        String at = "decoder.up_blocks." + block + ".";
-                        for (int i = 0; i < 3; i++) {
-                            String layer = at + "resnets." + i + ".";
-                            Tensor y = halfConv(halfNorm(x, layer + "norm1", kept), layer + "conv1", 1, kept);
-                            y = halfConv(halfNorm(y, layer + "norm2", kept), layer + "conv2", 1, kept);
-                            x = y.add(weights.containsKey(layer + "conv_shortcut.weight") ? halfConv(x, layer + "conv_shortcut", 0, kept) : x);
-                        }
-                        if (block < 3) {
-                            x = halfConv(Kernels.twice(x), at + "upsamplers.0.conv", 1, kept);
-                        }
+                Tensor x = Tensor.of(middle, 1, 512, h, w).half();
+                for (int block = 0; block < 4; block++) {
+                    String at = "decoder.up_blocks." + block + ".";
+                    for (int i = 0; i < 3; i++) {
+                        String layer = at + "resnets." + i + ".";
+                        Tensor y = halfConv(halfNorm(x, layer + "norm1", kept), layer + "conv1", kept);
+                        y = halfConv(halfNorm(y, layer + "norm2", kept), layer + "conv2", kept);
+                        x = halfSum(y, weights.containsKey(layer + "conv_shortcut.weight") ? halfConv(x, layer + "conv_shortcut", kept) : x);
                     }
-                    return halfConv(halfNorm(x, "decoder.conv_norm_out", kept), "decoder.conv_out", 1, kept).to(DType.F32);
+                    if (block < 3) {
+                        x = halfConv(Kernels.twice(x), at + "upsamplers.0.conv", kept);
+                    }
                 }
+                return halfConv(halfNorm(x, "decoder.conv_norm_out", kept), "decoder.conv_out", kept).to(DType.F32);
             });
             return pixels.toFloatArray();
         } finally {
@@ -134,8 +132,14 @@ final class Developer {
         return Kernels.normSilu(x, keep(name + ".weight", kept), keep(name + ".bias", kept));
     }
 
-    private Tensor halfConv(Tensor x, String name, int padding, Map<String, Tensor> kept) {
-        return F.conv2d(x, keep(name + ".weight", kept), keep(name + ".bias", kept), 1, padding, 1, 1);
+    private static Tensor halfSum(Tensor a, Tensor b) {
+        try (var half = Autocast.enableHalf()) {
+            return a.add(b);
+        }
+    }
+
+    private Tensor halfConv(Tensor x, String name, Map<String, Tensor> kept) {
+        return Kernels.convolution(x, keep(name + ".weight", kept), keep(name + ".bias", kept));
     }
 
     /** A weight that stays on the GPU: in 16 bits for a convolution, in 32 for a norm or a bias. */

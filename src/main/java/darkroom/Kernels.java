@@ -5,6 +5,7 @@ import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.Shape;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.engine.Emitter;
+import ai.beestream.jitnn.natives.Libs;
 import uk.ac.manchester.tornado.api.KernelContext;
 import uk.ac.manchester.tornado.api.math.TornadoMath;
 import uk.ac.manchester.tornado.api.types.HalfFloat;
@@ -15,6 +16,8 @@ import uk.ac.manchester.tornado.api.types.arrays.HalfFloatArray;
 final class Kernels {
 
     private static final int GROUPS = 32;
+    /** How many numbers a strip holds, going in and coming out together. */
+    private static final int NUMBERS_AT_ONCE = Integer.getInteger("strip.numbers", 1 << 25);
 
     private Kernels() {
     }
@@ -46,6 +49,46 @@ final class Kernels {
                 HalfFloatArray y = e.f16(n.out(0));
                 e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::twice, e.context(), x, y, total, rows, cols));
             }).build();
+
+    /**
+     * A convolution over a few rows at a time, so that cuDNN's working memory stays small. Every strip has the same height, and one more row on
+     * each side for a 3 x 3 convolution. Inputs: x, the weight and the bias.
+     */
+    private static final CustomOp CONVOLUTION = CustomOp.builder("darkroomConvolution").inputs(DType.F16, DType.F16, DType.F32)
+            .output((in, a) -> Shape.of(1, in[1].dim(0), in[0].dim(2), in[0].dim(3)), DType.F16).launch((e, n) -> {
+                int in = n.in(0).dim(1);
+                int out = n.out(0).dim(1);
+                int rows = n.in(0).dim(2);
+                int cols = n.in(0).dim(3);
+                int size = n.in(1).dim(2);
+                int halo = size / 2;
+                int window = Math.min(rows, Math.max(8, NUMBERS_AT_ONCE / ((in + out) * cols)));
+                HalfFloatArray x = e.f16(n.in(0));
+                HalfFloatArray weight = e.f16(n.in(1));
+                FloatArray bias = e.f32(n.in(2));
+                HalfFloatArray y = e.f16(n.out(0));
+                int numbersIn = in * window * cols;
+                int numbersOut = out * window * cols;
+                HalfFloatArray stripIn = e.sharedScratchF16("darkroomStripIn", numbersIn);
+                HalfFloatArray stripOut = e.sharedScratchF16("darkroomStripOut", numbersOut);
+                for (int done = 0; done < rows;) {
+                    int top = Math.clamp(done - halo, 0, rows - window);
+                    int end = top + window == rows ? rows : top + window - halo;
+                    int from = done;
+                    e.task(Emitter.grid1D(numbersIn), (g, id) -> g.task(id, Kernels::cut, e.context(), x, stripIn, numbersIn, window * cols, rows * cols, top * cols));
+                    if (!Libs.conv2dHalf(e, stripIn, weight, stripOut, null, 1, in, window, cols, out, window, cols, size, 1, halo, 0)) {
+                        throw new IllegalStateException("no 16-bit convolution: cuDNN 9 is missing");
+                    }
+                    int points = (end - from) * cols;
+                    int numbers = out * points;
+                    e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Kernels::paste, e.context(), stripOut, bias, y, numbers, points, window * cols, (from - top) * cols, rows * cols, from * cols));
+                    done = end;
+                }
+            }).build();
+
+    static Tensor convolution(Tensor x, Tensor weight, Tensor bias) {
+        return CONVOLUTION.apply(x, weight, bias);
+    }
 
     static Tensor normSilu(Tensor x, Tensor weight, Tensor bias) {
         return NORM_SILU.apply(x, weight, bias);
@@ -111,6 +154,24 @@ final class Kernels {
             int row = i / (2 * cols) % (2 * rows);
             int channel = i / (4 * rows * cols);
             y.set(i, x.get((channel * rows + row / 2) * cols + col / 2));
+        }
+    }
+
+    /** Copies some rows of every channel. */
+    static void cut(KernelContext kc, HalfFloatArray x, HalfFloatArray strip, int numbers, int stripPlane, int plane, int offset) {
+        int i = kc.globalIdx;
+        if (i < numbers) {
+            strip.set(i, x.get(i / stripPlane * plane + offset + i % stripPlane));
+        }
+    }
+
+    /** Puts the finished rows of every channel in their place, and adds the bias. */
+    static void paste(KernelContext kc, HalfFloatArray strip, FloatArray bias, HalfFloatArray y, int numbers, int points, int stripPlane, int stripOffset, int plane, int offset) {
+        int i = kc.globalIdx;
+        if (i < numbers) {
+            int channel = i / points;
+            int point = i % points;
+            y.set(channel * plane + offset + point, new HalfFloat(strip.get(channel * stripPlane + stripOffset + point).getFloat32() + bias.get(channel)));
         }
     }
 }
