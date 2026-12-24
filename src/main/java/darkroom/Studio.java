@@ -57,7 +57,7 @@ public class Studio {
         return "";
     }
 
-    public record Order(String prompt, int size, Long seed) {
+    public record Order(String prompt, int size, Long seed, String from) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -108,6 +108,16 @@ public class Studio {
     public Multi<News> paint(Order order) {
         String prompt = order.prompt() == null ? "" : order.prompt().strip();
         int size = Math.clamp(order.size(), 256, 1024) / 256 * 256;
+        float[] earlier;
+        try {
+            earlier = order.from() == null ? null : patches(order.from());
+        } catch (IOException e) {
+            return Multi.createFrom().item(problem("This picture cannot be changed: Darkroom no longer has its patches."));
+        }
+        if (earlier != null) {
+            size = (int) Math.sqrt(earlier.length / Painter.CHANNELS) * 16;
+        }
+        int wanted = size;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
         if (!status.ready()) {
             return Multi.createFrom().item(problem("The networks are not here yet."));
@@ -125,17 +135,17 @@ public class Studio {
             gpu.execute(() -> {
                 try {
                     if (!emitter.isCancelled()) {
-                        room(size, seed, emitter::emit);
+                        room(wanted, seed, emitter::emit);
                         try {
-                            work(prompt, size / 16, seed, emitter::emit);
+                            work(prompt, earlier, order.from(), wanted / 16, seed, emitter::emit);
                         } catch (RuntimeException e) {
                             if (!full(e)) {
                                 throw e;
                             }
                             LOG.warn("The GPU was full; trying once more");
                             JitnnRuntime.reset();
-                            room(size, seed, emitter::emit);
-                            work(prompt, size / 16, seed, emitter::emit);
+                            room(wanted, seed, emitter::emit);
+                            work(prompt, earlier, order.from(), wanted / 16, seed, emitter::emit);
                         }
                     }
                 } catch (Throwable e) {
@@ -164,16 +174,21 @@ public class Studio {
     @GET
     @jakarta.ws.rs.Path("pictures")
     @Produces(MediaType.APPLICATION_JSON)
-    public java.util.List<String> pictures() throws IOException {
+    public java.util.List<Picture> pictures() throws IOException {
         java.nio.file.Files.createDirectories(GALLERY);
         try (var files = java.nio.file.Files.list(GALLERY)) {
-            return files.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".png")).sorted(java.util.Comparator.reverseOrder()).limit(24).toList();
+            return files.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".png")).sorted(java.util.Comparator.reverseOrder()).limit(24)
+                    .map(f -> new Picture(f, named(f) && java.nio.file.Files.exists(patchesOf(f)))).toList();
         }
     }
 
     /** A plain list of words; a local tool with a small conscience, not a safety system. */
     static boolean refused(String prompt) {
         return REFUSED.matcher(prompt).find();
+    }
+
+    /** @param changeable whether its patches are there, so that it can be changed */
+    public record Picture(String name, boolean changeable) {
     }
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
@@ -201,7 +216,33 @@ public class Studio {
         return false;
     }
 
-    private void work(String prompt, int side, long seed, Consumer<News> tell) throws IOException {
+    /** The painter's own numbers for a picture, kept beside it: a later change starts from them. */
+    private static Path patchesOf(String name) {
+        return GALLERY.resolve("patches").resolve(name.replace(".png", ".f32"));
+    }
+
+    static boolean named(String name) {
+        return name.matches("[0-9]+-[0-9]+\\.png");
+    }
+
+    private static float[] patches(String name) throws IOException {
+        if (!named(name)) {
+            throw new IOException("not a picture");
+        }
+        var numbers = java.nio.ByteBuffer.wrap(java.nio.file.Files.readAllBytes(patchesOf(name))).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+        float[] patches = new float[numbers.remaining()];
+        numbers.get(patches);
+        return patches;
+    }
+
+    private static void keep(float[] patches, String name) throws IOException {
+        var bytes = java.nio.ByteBuffer.allocate(patches.length * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        bytes.asFloatBuffer().put(patches);
+        java.nio.file.Files.createDirectories(patchesOf(name).getParent());
+        java.nio.file.Files.write(patchesOf(name), bytes.array());
+    }
+
+    private void work(String prompt, float[] earlier, String from, int side, long seed, Consumer<News> tell) throws IOException {
         long start = System.nanoTime();
         int patches = side * side;
         float[] read = prompts.get(prompt);
@@ -227,9 +268,10 @@ public class Studio {
             x[i] = (float) random.nextGaussian();
         }
         Tensor words = Tensor.persistent(Tensor.of(read, 1, PromptReader.LENGTH, read.length / PromptReader.LENGTH));
+        Tensor before = earlier == null ? null : Tensor.persistent(Tensor.of(earlier, 1, patches, Painter.CHANNELS));
         float[] levels = Painter.levels(STEPS, patches);
         for (int step = 0; step < STEPS; step++) {
-            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), words, levels[step], side, side).toFloatArray();
+            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), before, words, levels[step], side, side).toFloatArray();
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];
@@ -239,6 +281,9 @@ public class Studio {
         }
         painter.release();
         words.release();
+        if (before != null) {
+            before.release();
+        }
         JitnnRuntime.reset();
         monitor.took("paint", "jitNN", "GPU", System.nanoTime() - began);
         began = System.nanoTime();
@@ -248,7 +293,8 @@ public class Studio {
         monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
         java.nio.file.Files.createDirectories(GALLERY);
         String name = System.currentTimeMillis() + "-" + seed + ".png";
-        Print.write(image, GALLERY.resolve(name), prompt, seed);
+        Print.write(image, GALLERY.resolve(name), from == null ? prompt : prompt + " (a change of " + from + ")", seed);
+        keep(x, name);
         LOG.infof("%d x %d in %.1f s", side * 16, side * 16, since(start));
         tell.accept(new News("Done", STEPS, since(start), null, name, seed, null));
     }

@@ -57,4 +57,11 @@ class DarkroomTest {
         assertTrue(Studio.full(new RuntimeException("x", new OutOfMemoryError())));
         assertFalse(Studio.full(new RuntimeException((String) null)));
     }
+
+    @Test
+    void onlyTakesNamesOfPictures() {
+        assertTrue(Studio.named("1798137014535-4.png"));
+        assertFalse(Studio.named("../1798137014535-4.png"));
+        assertFalse(Studio.named("patches"));
+    }
 }

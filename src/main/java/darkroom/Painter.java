@@ -112,7 +112,7 @@ final class Painter {
     /** Works on some words or patches at a time, since the layers inside are up to nine times wider than what goes in and out. */
     private static Tensor inParts(Tensor x, java.util.function.UnaryOperator<Tensor> work) {
         int words = x.dim(1);
-        if (words <= AT_ONCE) {
+        if (words <= 2 * AT_ONCE + TEXT) { // enough memory for one picture of 1024 x 1024
             return work.apply(x);
         }
         var parts = new Tensor[Math.ceilDiv(words, AT_ONCE)];

@@ -29,15 +29,20 @@
     #go { background: var(--red); color: #1b0502; font-weight: 800; font-size: 17px; padding: 16px; border-radius: 16px; transition: background .2s; } #go:hover:enabled { background: #ff6a52; }
     #ideas { display: flex; flex-wrap: wrap; gap: 7px; } #ideas button { background: var(--panel); font-size: 14px; padding: 8px 13px; border-radius: 99px; color: #dccfca; }
     #stage { grid-area: stage; display: flex; flex-direction: column; gap: 14px; align-items: center; }
-    #paper { position: relative; width: min(100%, calc(100dvh - 232px)); min-width: min(100%, 340px); aspect-ratio: 1; }
+    #paper { position: relative; width: min(100%, calc(100dvh - 292px)); min-width: min(100%, 340px); aspect-ratio: 1; }
     #print { position: absolute; inset: 0; border-radius: 20px; overflow: hidden; background: var(--panel); } #paper img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .9s; } #paper #print img.on { opacity: 1; }
     #paper #glow { filter: blur(70px) saturate(1.3); transform: scale(1.06); } #paper #glow.on { opacity: .42; } .working #paper #glow { opacity: 0; }
     #print::before { content: "Your picture develops here"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 17px; } .working #print::before { content: ""; }
     #print::after { content: ""; position: absolute; inset: 0; background: #ff2a10; mix-blend-mode: multiply; opacity: 0; transition: opacity .9s; pointer-events: none; } #paper.wet #print::after { opacity: .55; }
     #print:fullscreen { border-radius: 0; background: #000; } #print:fullscreen img { object-fit: contain; }
-    #steps { display: flex; gap: 5px; width: min(100%, calc(100dvh - 232px)); min-width: min(100%, 340px); visibility: hidden; } .working #steps { visibility: visible; } #steps i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff2e; } #steps i.done { background: var(--red); } #steps i.now { background: var(--red); animation: breathe 1.1s ease-in-out infinite alternate; }
+    #steps { display: flex; gap: 5px; width: min(100%, calc(100dvh - 292px)); min-width: min(100%, 340px); visibility: hidden; } .working #steps { visibility: visible; } #steps i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff2e; } #steps i.done { background: var(--red); } #steps i.now { background: var(--red); animation: breathe 1.1s ease-in-out infinite alternate; }
     @keyframes breathe { from { opacity: .3; } }
     #status { min-height: 38px; display: flex; gap: 14px; align-items: center; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; } #status a, #status button { background: var(--raised); padding: 8px 16px; border-radius: 99px; font-size: 14px; font-weight: 600; } #status a:hover, #status button:hover { background: #3a2a25; }
+    #change { display: flex; gap: 6px; width: min(100%, 620px); background: var(--panel); border-radius: 18px; padding: 6px; } #change[hidden] { display: none; } #change:focus-within { box-shadow: 0 0 0 2px var(--red); }
+    #how { flex: 1; background: none; padding: 9px 12px; font-size: 16px; } #how:focus-visible { outline: 0; } #apply { background: var(--red); color: #1b0502; font-weight: 800; padding: 0 18px; border-radius: 13px; white-space: nowrap; }
+    /* before and after: the earlier picture lies on top, cut at the handle */
+    #paper #before { transition: none; clip-path: inset(0 calc(100% - var(--at, 50%)) 0 0); } #slide { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: ew-resize; } #slide[hidden] { display: none; }
+    #print.pair::before { content: ""; z-index: 2; inset: 0 auto 0 calc(var(--at, 50%) - 1.5px); width: 3px; background: #fff; box-shadow: 0 0 14px #0009; pointer-events: none; } #slide:focus-visible { outline: 0; opacity: 0; } #print:has(#slide:focus-visible) { outline: 2px solid var(--red); outline-offset: 2px; }
     #wall { width: 100%; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 3px; margin-top: auto; } #wall button { flex: none; width: 76px; height: 76px; padding: 0; overflow: hidden; border-radius: 12px; opacity: .72; transition: opacity .2s; } #wall button:hover, #wall button:focus-visible { opacity: 1; } #wall img { width: 100%; height: 100%; object-fit: cover; display: block; }
     #machine { grid-area: machine; display: flex; flex-direction: column; gap: 14px; }
     #line, #monitor { background: #17110fd9; border-radius: 20px; padding: 14px; }
@@ -70,9 +75,12 @@
         <div id="ideas"></div>
     </section>
     <section id="stage">
-        <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""></div></div>
+        <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""><img id="before" alt=""><input id="slide" type="range" min="0" max="100" value="50" step="0.5" hidden aria-label="Before and after"></div></div>
         <div id="steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div id="status" role="status"></div>
+        <form id="change" hidden>
+            <input id="how" aria-label="What to change in this picture" placeholder="Change it: make it winter, at night, a pencil drawing" maxlength="600" autocomplete="off"><button id="apply">Change it</button>
+        </form>
         <div id="wall"></div>
     </section>
     <section id="machine">
@@ -114,12 +122,20 @@
         img.src = src;
         if (!wet) { $('glow').src = src; $('glow').classList.add('on'); }
     }
+    // the earlier picture and the changed one, with a line to drag between them
+    function pair(before) {
+        $('print').classList.toggle('pair', !!before); $('before').classList.toggle('on', !!before); $('slide').hidden = !before;
+        if (before) { $('before').src = before; $('slide').value = 50; $('print').style.setProperty('--at', '50%'); }
+    }
+    $('slide').oninput = () => $('print').style.setProperty('--at', $('slide').value + '%');
+    let current = null;
+    function changeable(name) { current = name; $('change').hidden = !name; }
     async function wall() {
         // the newest picture greets you
-        $('wall').replaceChildren(...(await (await fetch('api/pictures')).json()).map(name => {
+        $('wall').replaceChildren(...(await (await fetch('api/pictures')).json()).map(({name, changeable: can}) => {
             const b = document.createElement('button'), i = new Image();
             i.src = 'api/picture/' + name; i.loading = 'lazy'; i.alt = 'Earlier picture'; b.append(i);
-            b.onclick = () => { if (!$('go').disabled) { show($('sharp'), i.src, false); saved(i.src, name, ''); } };
+            b.onclick = () => { if (!$('go').disabled) { pair(null); show($('sharp'), i.src, false); saved(i.src, name, ''); changeable(can ? name : null); } };
             return b;
         }));
         if (!$('sharp').src && !$('go').disabled) $('wall').firstChild?.click();
@@ -137,7 +153,7 @@
         working = id;
     }
     function progress(at) { [...$('steps').children].forEach((bar, i) => bar.className = i < at ? 'done' : i === at ? 'now' : ''); }
-    document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('go').disabled) $('go').click(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id !== 'how' && !$('go').disabled) $('go').click(); });
     function rest(...ids) { for (const id of ids) $(id).querySelector('time').textContent = ''; }
     let mine = '';
     $('undo').onclick = () => { $('prompt').value = mine; $('undo').hidden = true; $('prompt').focus(); };
@@ -168,15 +184,18 @@
             for (const line of all.filter(l => l.trim())) each(JSON.parse(line));
         }
     }
-    $('go').onclick = async () => {
+    $('go').onclick = () => make({prompt: $('prompt').value, size: +document.querySelector('[name=size]:checked').value});
+    $('change').onsubmit = e => { e.preventDefault(); if (!$('go').disabled && $('how').value.trim()) make({prompt: $('how').value, from: current}); };
+    async function make(order) {
         const began = performance.now(); let now = 'Starting';
         $('go').disabled = $('describe').disabled = true;
-        for (const img of [$('rough'), $('sharp')]) { img.classList.remove('on'); }
+        const earlier = order.from && 'api/picture/' + order.from; pair(null); $('apply').disabled = true;
+        if (!earlier) for (const img of [$('rough'), $('sharp')]) img.classList.remove('on'); // a change starts from the picture you see
         rest('s-read', 's-paint', 's-develop'); $('paper').classList.remove('wet'); document.body.classList.add('working'); progress(-1);
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
         try {
             const seed = $('seed').value.trim();
-            const answer = await fetch('api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt: $('prompt').value, size: +document.querySelector('[name=size]:checked').value, seed: /^\d+$/.test(seed) ? +seed : null})});
+            const answer = await fetch('api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...order, seed: /^\d+$/.test(seed) ? +seed : null})});
             let end;
             await lines(answer, news => {
                 if (news.problem) throw new Error(news.problem);
@@ -188,7 +207,7 @@
             });
             if (!end) throw new Error('No picture came back.');
             clearInterval(clock);
-            show($('sharp'), 'api/picture/' + end.file, false);
+            show($('sharp'), 'api/picture/' + end.file, false); pair(earlier); changeable(end.file); $('how').value = '';
             saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed);
             wall();
         } catch (e) {
@@ -196,8 +215,8 @@
             $('status').textContent = e.message;
         }
         work(null); document.body.classList.remove('working');
-        $('go').disabled = $('describe').disabled = false;
-    };
+        $('go').disabled = $('describe').disabled = $('apply').disabled = false;
+    }
     // the monitor: once a second, from the metrics that Quarkus shows
     const LONG = 60, GB = 2 ** 30, tiles = {}, percent = v => Math.round(v * 100) + ' %', giga = v => (v / GB).toFixed(1) + ' GB';
     function metrics(text) {
