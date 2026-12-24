@@ -28,6 +28,12 @@
     #line em { font-style: normal; font-weight: 700; color: #ffb39f; } .step em { font-size: 14px; } .step img { width: 34px; height: 34px; border-radius: 7px; object-fit: contain; }
     .step.on { background: #3a140d; border-color: var(--red); } #tornado { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); text-decoration: none; padding-left: 9px; } #tornado img { height: 30px; }
     #ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; } #ideas button { font-size: 13.5px; padding: 6px 10px; }
+    #monitor { margin-top: 22px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+    #monitor h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; font-size: 15px; } #monitor h2 a { font-size: 12.5px; font-weight: 400; color: var(--dim); }
+    #tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .tile { background: #1a0f0d; border-radius: 8px; padding: 7px 9px 5px; font-size: 12px; color: var(--dim); }
+    .tile div { display: flex; justify-content: space-between; } .tile b { color: var(--text); font-size: 13.5px; font-variant-numeric: tabular-nums; } .tile svg { display: block; width: 100%; height: 30px; margin-top: 3px; overflow: visible; }
+    .tile path { vector-effect: non-scaling-stroke; } .tile .trace { fill: none; stroke: #ff7a5c; stroke-width: 2; stroke-linejoin: round; } .tile .under { fill: #ff7a5c; opacity: .13; } .tile .base { stroke: var(--line); stroke-width: 1; } .tile .at { stroke: var(--text); stroke-width: 1; }
+    #facts { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; margin: 10px 2px 0; font-size: 12.5px; } #facts div { display: flex; justify-content: space-between; } #facts dt { color: var(--dim); } #facts dd { margin: 0; font-variant-numeric: tabular-nums; }
     #paper { position: relative; aspect-ratio: 1; max-height: max(360px, calc(100vh - 290px)); background: #1a0f0d; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 auto; }
     #paper img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .8s; } #paper img.on { opacity: 1; }
     #paper.wet::after { content: ""; position: absolute; inset: 0; background: #ff2a10; mix-blend-mode: multiply; opacity: .55; }
@@ -47,6 +53,11 @@
         </div>
         <button id="go">Make the picture</button>
         <div id="ideas"></div>
+        <div id="monitor" hidden>
+            <h2>Monitor <a href="q/metrics" target="_blank">all numbers from Quarkus</a></h2>
+            <div id="tiles"></div>
+            <dl id="facts"></dl>
+        </div>
     </section>
     <section>
         <div id="line" aria-label="What runs where">
@@ -163,6 +174,59 @@
         work(null);
         $('go').disabled = $('describe').disabled = false;
     };
+    // the monitor: once a second, from the metrics that Quarkus shows
+    const LONG = 60, GB = 2 ** 30, tiles = {}, percent = v => Math.round(v * 100) + ' %', giga = v => (v / GB).toFixed(1) + ' GB';
+    function metrics(text) {
+        const all = [];
+        for (const line of text.split('\n')) {
+            const m = /^([a-z_]+)(?:\{(.*)\})? (\S+)/.exec(line);
+            if (m) all.push({name: m[1], tags: m[2] || '', value: Number(m[3])});
+        }
+        return (name, ...tags) => { const found = all.filter(x => x.name === name && tags.every(t => x.tags.includes(t)) && Number.isFinite(x.value)); return found.length ? found.reduce((a, x) => a + x.value, 0) : NaN; };
+    }
+    function tile(name, value, most, show) {
+        if (!Number.isFinite(value)) return;
+        const t = tiles[name] ??= (() => {
+            const box = document.createElement('div'); box.className = 'tile';
+            box.innerHTML = '<div><span></span><b></b></div><svg viewBox="0 0 59 30" preserveAspectRatio="none" aria-hidden="true"><path class="base" d="M0 30H59"/><path class="under"/><path class="trace"/><path class="at"/></svg>';
+            const made = {box, past: []}; box.querySelector('span').textContent = name; $('tiles').append(box);
+            const svg = box.querySelector('svg');
+            svg.onpointermove = e => { const r = svg.getBoundingClientRect(); made.ago = Math.round((1 - Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) * (LONG - 1)); draw(made); };
+            svg.onpointerleave = () => { made.ago = null; draw(made); };
+            return made;
+        })();
+        t.past.push(value); if (t.past.length > LONG) t.past.shift();
+        t.most = Math.max(most, ...t.past); t.show = show; t.name = name; draw(t);
+    }
+    function draw(t) {
+        const n = t.past.length, x = i => LONG - n + i, y = v => (29 - 28 * v / t.most).toFixed(2), ago = t.ago != null && t.ago < n ? t.ago : null;
+        const line = t.past.map((v, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(v)).join('');
+        t.box.querySelector('.trace').setAttribute('d', line);
+        t.box.querySelector('.under').setAttribute('d', line + `L59 30L${x(0)} 30Z`);
+        t.box.querySelector('.at').setAttribute('d', ago == null ? '' : `M${59 - ago} 0V30`);
+        t.box.querySelector('span').textContent = ago ? ago + ' s ago' : t.name;
+        t.box.querySelector('b').textContent = t.show(t.past[n - 1 - (ago || 0)]);
+    }
+    async function watch() {
+        try {
+            const answer = await fetch('q/metrics', {headers: {Accept: 'text/plain'}}); if (!answer.ok) return;
+            const m = metrics(await answer.text()), total = m('darkroom_gpu_memory_total_bytes');
+            tile('GPU load', m('darkroom_gpu_load_ratio'), 1, percent);
+            tile('GPU memory', m('darkroom_gpu_memory_used_bytes'), total, v => (v / GB).toFixed(1) + ' of ' + (total / GB).toFixed(0) + ' GB');
+            tile('GPU power', m('darkroom_gpu_power_watts'), 220, v => Math.round(v) + ' W');
+            tile('CPU load, Darkroom', m('process_cpu_usage'), 1, percent);
+            tile('Java heap', m('jvm_memory_used_bytes', 'area="heap"'), m('jvm_memory_max_bytes', 'area="heap"') || 1, giga);
+            tile('Whole process', m('darkroom_process_memory_bytes'), 24 * GB, giga);
+            const requests = m('http_server_requests_seconds_count'), pictures = m('darkroom_step_seconds_count', 'step="develop"'), up = m('process_uptime_seconds');
+            const facts = {'GPU heat': [m('darkroom_gpu_temperature_celsius'), v => v + ' °C'], 'Threads': [m('jvm_threads_live_threads'), v => v], 'Garbage pauses': [m('jvm_gc_pause_seconds_sum') || 0, v => v.toFixed(2) + ' s'],
+                'Requests': [requests, v => v], 'Pictures': [pictures || 0, v => v], 'Running for': [up, v => v < 90 ? Math.round(v) + ' s' : v < 5400 ? Math.round(v / 60) + ' min' : (v / 3600).toFixed(1) + ' h']};
+            $('facts').replaceChildren(...Object.entries(facts).filter(([, [v]]) => Number.isFinite(v)).map(([k, [v, show]]) => {
+                const row = document.createElement('div'); row.append(Object.assign(document.createElement('dt'), {textContent: k}), Object.assign(document.createElement('dd'), {textContent: show(v)})); return row;
+            }));
+            $('monitor').hidden = false;
+        } catch (e) { /* the app is away: the last numbers stay */ }
+    }
+    watch(); setInterval(() => { if (!document.hidden) watch(); }, 1000);
     $('prompt').value = ideas['Fox in the rain'];
     wall();
     (async () => {

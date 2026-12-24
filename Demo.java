@@ -3,6 +3,7 @@
 //DESCRIPTION Darkroom: type an idea, get a photograph, in Java on the GPU
 //DEPS io.quarkus:quarkus-bom:4.0.1@pom
 //DEPS io.quarkus:quarkus-rest-jackson
+//DEPS io.quarkus:quarkus-micrometer-registry-prometheus
 //DEPS io.github.beehive-lab:tornado-api:8.3.1-jdk22plus
 //DEPS io.github.beehive-lab:tornado-runtime:8.3.1-jdk22plus
 //DEPS io.github.beehive-lab:tornado-drivers-cuda:8.3.1-jdk22plus
@@ -17,6 +18,7 @@
 //SOURCES src/main/java/darkroom/Developer.java
 //SOURCES src/main/java/darkroom/Files.java
 //SOURCES src/main/java/darkroom/Kernels.java
+//SOURCES src/main/java/darkroom/Monitor.java
 //SOURCES src/main/java/darkroom/Painter.java
 //SOURCES src/main/java/darkroom/Preview.java
 //SOURCES src/main/java/darkroom/Print.java

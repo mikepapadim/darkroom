@@ -68,6 +68,12 @@ public class Studio {
     public record Status(boolean ready, String text, String problem, String gpu) {
     }
 
+    private final Monitor monitor;
+
+    Studio(Monitor monitor) {
+        this.monitor = monitor;
+    }
+
     private volatile Status status = new Status(false, "Starting", "", GPU);
 
     void start(@Observes StartupEvent event) {
@@ -172,7 +178,9 @@ public class Studio {
                 prompts.clear();
             }
             prompts.put(prompt, read);
+            monitor.took("read", "jitNN", "GPU", System.nanoTime() - start);
         }
+        long began = System.nanoTime();
         tell.accept(new News("Painting", 0, since(start), null, null, seed, null));
         var painter = new Painter(Files.PAINTER.path());
         var preview = new Preview();
@@ -195,9 +203,12 @@ public class Studio {
         painter.release();
         words.release();
         JitnnRuntime.reset();
+        monitor.took("paint", "jitNN", "GPU", System.nanoTime() - began);
+        began = System.nanoTime();
         tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null));
         BufferedImage image = Print.image(new Developer(Files.DEVELOPER.path()).develop(x, side, side), side * 16);
         JitnnRuntime.reset();
+        monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
         java.nio.file.Files.createDirectories(GALLERY);
         String name = System.currentTimeMillis() + "-" + seed + ".png";
         Print.write(image, GALLERY.resolve(name), prompt, seed);

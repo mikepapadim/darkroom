@@ -23,6 +23,7 @@
 
     <dependencies>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-rest-jackson</artifactId></dependency>
+        <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-micrometer-registry-prometheus</artifactId></dependency>
         <dependency><groupId>ai.beestream</groupId><artifactId>jitnn-core</artifactId><version>${jitnn.version}</version></dependency>
         <dependency><groupId>ai.beestream</groupId><artifactId>jitnn-nn</artifactId><version>${jitnn.version}</version></dependency>
         <dependency><groupId>ai.beestream</groupId><artifactId>jitnn-gguf</artifactId><version>${jitnn.version}</version></dependency>

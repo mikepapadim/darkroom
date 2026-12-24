@@ -44,7 +44,12 @@ public class Writer {
     }
 
     private final ExecutorService thread = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("writer").daemon().factory());
+    private final Monitor monitor;
     private JinferChatModel model; // only the writer thread touches it
+
+    Writer(Monitor monitor) {
+        this.monitor = monitor;
+    }
 
     @POST
     @Produces("application/x-ndjson")
@@ -103,6 +108,7 @@ public class Writer {
         if (failure[0] != null) {
             throw new IOException(failure[0].getMessage(), failure[0]);
         }
+        monitor.took("describe", "jinfer", "CPU", System.nanoTime() - start);
         emitter.emit(new Words(null, null, true, null));
     }
 
