@@ -75,8 +75,8 @@ jbang darkroom@mikepapadim
 
 JBang asks once whether you trust this source.
 
-Then open http://localhost:8104. The first start downloads 5.3 GB of networks to `~/.cache/darkroom`, and the first
-description another 2.7 GB. TornadoVM comes from Maven Central;
+Then open http://localhost:8104. The first start looks whether this computer has what is needed, and downloads 5.3 GB of networks to `~/.cache/darkroom`; the
+first description downloads another 2.7 GB. A download goes on where it was when the connection breaks. If port 8104 is taken: `PORT=8105 jbang darkroom@mikepapadim`. TornadoVM comes from Maven Central;
 there is no SDK to install. Without JBang: clone this repository and use `./run.sh`, with JDK 25.
 
 You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held up to 15 GB here. A picture of 1024 x 1024
