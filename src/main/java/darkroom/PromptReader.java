@@ -90,4 +90,8 @@ final class PromptReader {
     private static Tensor heads(Tensor x, int heads) {
         return x.reshape(1, LENGTH, heads, HEAD).permute(0, 2, 1, 3);
     }
+
+    void release() {
+        weights.release();
+    }
 }

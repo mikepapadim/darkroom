@@ -41,10 +41,12 @@ final class Check {
                     Painter painter = painter();
                     float[] x = numbers("noise.bin");
                     for (int step = 0; step < 4; step++) {
+                        long began = System.nanoTime();
                         float[] way = painter.look(Tensor.of(x, 1, SIDE * SIDE, 128), prompt(), levels[step], SIDE, SIDE).toFloatArray();
                         for (int i = 0; i < x.length; i++) {
                             x[i] += (levels[step + 1] - levels[step]) * way[i];
                         }
+                        System.out.printf("step %d: %.0f ms%n", step + 1, (System.nanoTime() - began) / 1e6);
                     }
                     compare("clean picture", x, numbers("clean.bin"), 0, x.length);
                 }

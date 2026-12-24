@@ -174,4 +174,8 @@ final class Painter {
     private Tensor dense(Tensor x, String name) {
         return F.linear(x, weights.get(name + ".weight").to(DType.F32), null);
     }
+
+    void release() {
+        weights.release();
+    }
 }

@@ -49,6 +49,12 @@ final class Weights {
         return F.linear(x, get(name), null);
     }
 
+    /** Gives the memory back, here and on the GPU. */
+    void release() {
+        read.values().forEach(Tensor::release);
+        read.clear();
+    }
+
     private int[] dims(String name) {
         return java.util.Arrays.stream(file.info(name).shape()).mapToInt(Math::toIntExact).toArray();
     }

@@ -6,7 +6,7 @@ limit=$1; shift
 since=$(date '+%Y-%m-%d %H:%M:%S')
 timeout "$limit" java -Xmx12g -XX:MaxDirectMemorySize=24g --enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector \
     -XX:+UnlockExperimentalVMOptions -XX:-EnableJVMCI -Dtornado.device.memory="${M:-6GB}" \
-    -Djitnn.backend=tornado -Djitnn.device=cuda -Djitnn.native=auto $OPT -cp "target/classes:$(cat target/cp.txt)" darkroom.Check "$@" >gpu.log 2>&1 &
+    -Djitnn.backend=tornado -Djitnn.device=cuda -Djitnn.native=auto $OPT -cp "target/classes:$(cat target/cp.txt)" darkroom.${MAIN:-Check} "$@" >gpu.log 2>&1 &
 pid=$!
 peak=0; hot=0; watts=0
 while kill -0 $pid 2>/dev/null; do
