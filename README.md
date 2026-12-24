@@ -5,6 +5,12 @@
 Describe a photograph, and watch it develop: rough and red after a few seconds, sharp and in colour at the end. 1024 x 1024 pixels, painted by Java
 on your own GPU.
 
+```bash
+jbang darkroom@mikepapadim
+```
+
+On Linux with an NVIDIA GPU of 8 GB; [what else it needs](#run-it).
+
 ![Four drafts of a purple tornado rising from a coffee cup develop in red darkroom light. One is printed large, then a sentence turns it into a stormy night with lightning. Beside it, the page shows which library works, and live numbers from Quarkus](media/java-tornado.gif)
 
 [The video](media/java-tornado.mp4), with the waiting at 8 times the speed: four drafts in 23.7 s, a large print of the best in 16.6 s, and "Make it a stormy night with
@@ -49,7 +55,7 @@ Say what should be different, and Java paints the same picture again with that c
 does not always do all you ask: here the lake did not freeze. A change of a 1024 x 1024 picture took 30 and 33 s, and 26 s with words it had read before
 ([the video](media/change-it.mp4), painting at 5 times the speed). It works on pictures made with Darkroom, from this version on; you cannot load your own.
 
-"Stop", or the Esc key, ends a picture after the step it is at: within 0.2 to 3.2 s when it was tried. The networks stay loaded, so the next one starts at once.
+"Stop", or the Esc key, ends a picture after the step it is at: within 0.2 to 3.2 s when it was tried. The networks stay loaded for the next one.
 
 ## Every picture remembers
 
