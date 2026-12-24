@@ -42,6 +42,12 @@ Say what should be different, and Java paints the same picture again with that c
 does not always do all you ask: here the lake did not freeze. A change of a 1024 x 1024 picture took 30 and 33 s, and 26 s with words it had read before
 ([the video](media/change-it.mp4), painting at 5 times the speed). It works on pictures made with Darkroom, from this version on; you cannot load your own.
 
+## Every picture remembers
+
+Click an earlier picture to see its words. "Use again" puts back its words, seed and size, and the same three gave the same picture, pixel for pixel, on the
+computer it was tried on. A changed picture leads back to the one before it. All of this is in the PNG itself, along with the
+[IPTC mark](https://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia) that tells other programs that a trained model made it.
+
 ## Describe it for me
 
 Type a few words, press the button, and a language model (Qwen3.5 4B) writes the description while you watch. It runs in jinfer on the CPU, so the GPU stays
