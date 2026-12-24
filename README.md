@@ -31,7 +31,7 @@ free for the painter. You can change its words, or go back to yours.
 ![Left: a man plays a guitar with a cat on his lap. Right: a ginger cat plays a bouzouki by itself](media/describe.jpg)
 
 "A cat playing bouzouki in a taverna", with the same seed. Left: only these words. Right: the description. It does not always help; a short idea that already
-works may only come out different. A description took 5 to 7 s on a Core i9-14900. Ideas in other languages work too; Greek is the one that was tried.
+works may only come out different. A description took 5 to 9 s on a Core i9-14900, and its first words appear sooner. Ideas in other languages work too; Greek is the one that was tried.
 
 ## Run it
 
