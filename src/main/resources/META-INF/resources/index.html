@@ -12,7 +12,7 @@
     h1 { margin: 0; font-size: 34px; letter-spacing: -.02em; }
     p { color: var(--dim); margin: 6px 0 18px; }
     textarea, select, input, button { font: inherit; color: inherit; background: #1a0f0d; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
-    textarea { width: 100%; height: 170px; resize: vertical; }
+    textarea { width: 100%; height: 120px; resize: vertical; }
     button { cursor: pointer; } button:hover { border-color: var(--red); } button:disabled { opacity: .5; cursor: default; }
     :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
     .row { display: flex; gap: 10px; margin: 12px 0; } .row label { flex: 1; font-size: 13px; color: var(--dim); } .row select, .row input { width: 100%; display: block; margin-top: 4px; color: var(--text); }
@@ -31,7 +31,7 @@
     #monitor { margin-top: 22px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
     #monitor h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; font-size: 15px; } #monitor h2 a { font-size: 12.5px; font-weight: 400; color: var(--dim); }
     #tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .tile { background: #1a0f0d; border-radius: 8px; padding: 7px 9px 5px; font-size: 12px; color: var(--dim); }
-    .tile div { display: flex; justify-content: space-between; } .tile b { color: var(--text); font-size: 13.5px; font-variant-numeric: tabular-nums; } .tile svg { display: block; width: 100%; height: 30px; margin-top: 3px; overflow: visible; }
+    .tile div { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; } .tile b { color: var(--text); font-size: 13.5px; font-variant-numeric: tabular-nums; } .tile svg { display: block; width: 100%; height: 30px; margin-top: 3px; overflow: visible; }
     .tile path { vector-effect: non-scaling-stroke; } .tile .trace { fill: none; stroke: #ff7a5c; stroke-width: 2; stroke-linejoin: round; } .tile .under { fill: #ff7a5c; opacity: .13; } .tile .base { stroke: var(--line); stroke-width: 1; } .tile .at { stroke: var(--text); stroke-width: 1; }
     #facts { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; margin: 10px 2px 0; font-size: 12.5px; } #facts div { display: flex; justify-content: space-between; } #facts dt { color: var(--dim); } #facts dd { margin: 0; font-variant-numeric: tabular-nums; }
     #paper { position: relative; aspect-ratio: 1; max-height: max(360px, calc(100vh - 290px)); background: #1a0f0d; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 auto; }
@@ -212,9 +212,9 @@
             const answer = await fetch('q/metrics', {headers: {Accept: 'text/plain'}}); if (!answer.ok) return;
             const m = metrics(await answer.text()), total = m('darkroom_gpu_memory_total_bytes');
             tile('GPU load', m('darkroom_gpu_load_ratio'), 1, percent);
-            tile('GPU memory', m('darkroom_gpu_memory_used_bytes'), total, v => (v / GB).toFixed(1) + ' of ' + (total / GB).toFixed(0) + ' GB');
+            tile('GPU memory', m('darkroom_gpu_memory_used_bytes'), total, v => (v / GB).toFixed(1) + ' / ' + (total / GB).toFixed(0) + ' GB');
             tile('GPU power', m('darkroom_gpu_power_watts'), 220, v => Math.round(v) + ' W');
-            tile('CPU load, Darkroom', m('process_cpu_usage'), 1, percent);
+            tile('CPU load', m('process_cpu_usage'), 1, percent);
             tile('Java heap', m('jvm_memory_used_bytes', 'area="heap"'), m('jvm_memory_max_bytes', 'area="heap"') || 1, giga);
             tile('Whole process', m('darkroom_process_memory_bytes'), 24 * GB, giga);
             const requests = m('http_server_requests_seconds_count'), pictures = m('darkroom_step_seconds_count', 'step="develop"'), up = m('process_uptime_seconds');

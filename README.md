@@ -44,6 +44,10 @@ there is no SDK to install. Without JBang: clone this repository and use `./run.
 You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held 19 GB after several pictures here. A picture of 1024 x 1024
 takes up to 7 GB of the GPU, so close what else uses it. Smaller pictures need less. This has only been run on an RTX 3070 so far. There is no Mac version yet.
 
+The page has a monitor with the load, memory and power of the GPU, the load of the CPU, and the memory of Java. Its numbers come from
+[Quarkus](https://quarkus.io/guides/telemetry-micrometer) at `/q/metrics`, in the Prometheus format, with the time of each step as `darkroom_step_seconds`.
+The GPU's numbers count all programs; Java reads them from NVIDIA's library, which comes with the driver.
+
 `PORT` changes the port, `GPU_MEMORY` (6GB) how much of the GPU Java may use, and `DARKROOM_FOLDER` where the networks are.
 The server listens on localhost only. Pictures are saved in `~/Pictures/darkroom/made`.
 
