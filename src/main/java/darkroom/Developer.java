@@ -7,14 +7,19 @@ import java.lang.foreign.ValueLayout;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
+import ai.beestream.jitnn.JitnnRuntime;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.io.SafeTensors;
 
 /** Develops the painter's patches into pixels: the decoder of FLUX.2. */
 final class Developer {
+
+    private static final int STRIP = Integer.getInteger("strip", 126);
 
     private final Map<String, Tensor> weights = new HashMap<>();
     private final float[] mean;
@@ -64,24 +69,95 @@ final class Developer {
                 points[((c >> 2) * rows * 2 + y) * cols * 2 + x] = patches[p * 128 + c] * spread[c] + mean[c];
             }
         }
-        try (var half = Boolean.getBoolean("half") ? ai.beestream.jitnn.Autocast.enableHalf() : null) {
-            return Grad.inference(() -> {
-            Tensor x = conv(Tensor.of(points, 1, 32, rows * 2, cols * 2), "post_quant_conv", 0);
-            x = conv(x, "decoder.conv_in", 1);
-            x = residual(x, "decoder.mid_block.resnets.0.");
-            x = attention(x, "decoder.mid_block.attentions.0.");
-            x = residual(x, "decoder.mid_block.resnets.1.");
-            for (int block = 0; block < 4; block++) {
-                for (int i = 0; i < 3; i++) {
-                    x = residual(x, "decoder.up_blocks." + block + ".resnets." + i + ".");
-                }
-                if (block < 3) {
-                    x = conv(F.upsampleNearest(x, 2), "decoder.up_blocks." + block + ".upsamplers.0.conv", 1);
-                }
-            }
-            return conv(norm(x, "decoder.conv_norm_out").silu(), "decoder.conv_out", 1);
+        int h = rows * 2;
+        int w = cols * 2;
+        float[] x = Grad.inference(() -> {
+            Tensor p = conv(conv(Tensor.of(points, 1, 32, h, w), "post_quant_conv", 0), "decoder.conv_in", 1);
+            p = attention(residual(p, "decoder.mid_block.resnets.0."), "decoder.mid_block.attentions.0.");
+            return residual(p, "decoder.mid_block.resnets.1.");
         }).toFloatArray();
+        JitnnRuntime.reset();
+        var picture = new Planes(x, 512, h, w);
+        for (int block = 0; block < 4; block++) {
+            String at = "decoder.up_blocks." + block + ".";
+            for (int i = 0; i < 3; i++) {
+                picture = residual(picture, at + "resnets." + i + ".");
+            }
+            if (block < 3) {
+                picture = strips(picture, 2, p -> conv(F.upsampleNearest(p, 2), at + "upsamplers.0.conv", 1));
+            }
         }
+        return normalised(picture, "decoder.conv_norm_out", "decoder.conv_out").values();
+    }
+
+    /** A stack of images in the memory of the host. */
+    private record Planes(float[] values, int channels, int rows, int cols) {
+    }
+
+    private Planes residual(Planes x, String at) {
+        Planes h = normalised(normalised(x, at + "norm1", at + "conv1"), at + "norm2", at + "conv2");
+        Planes same = weights.containsKey(at + "conv_shortcut.weight") ? strips(x, 1, p -> conv(p, at + "conv_shortcut", 0)) : x;
+        IntStream.range(0, h.channels()).parallel().forEach(c -> {
+            int plane = h.rows() * h.cols();
+            for (int i = c * plane; i < (c + 1) * plane; i++) {
+                h.values()[i] += same.values()[i];
+            }
+        });
+        return h;
+    }
+
+    /** Group norm, SiLU and a convolution. The norm looks at the whole picture, so its numbers are counted first. */
+    private Planes normalised(Planes x, String norm, String conv) {
+        int c = x.channels();
+        float[] weight = weights.get(norm + ".weight").toFloatArray();
+        float[] bias = weights.get(norm + ".bias").toFloatArray();
+        float[] scale = new float[c];
+        float[] shift = new float[c];
+        IntStream.range(0, 32).parallel().forEach(group -> {
+            int size = c / 32 * x.rows() * x.cols();
+            double sum = 0;
+            double squares = 0;
+            for (int i = group * size; i < (group + 1) * size; i++) {
+                double v = x.values()[i];
+                sum += v;
+                squares += v * v;
+            }
+            double mean = sum / size;
+            double spread = Math.sqrt(squares / size - mean * mean + 1e-6);
+            for (int k = group * (c / 32); k < (group + 1) * (c / 32); k++) {
+                scale[k] = (float) (weight[k] / spread);
+                shift[k] = (float) (bias[k] - mean * weight[k] / spread);
+            }
+        });
+        return strips(x, 1, p -> conv(p.mul(Tensor.of(scale, 1, c, 1, 1)).add(Tensor.of(shift, 1, c, 1, 1)).silu(), conv, 1));
+    }
+
+    /** Works on some rows at a time, with one more row on each side, which the 3 x 3 convolutions look at. */
+    private static Planes strips(Planes x, int up, UnaryOperator<Tensor> work) {
+        int window = Math.min(x.rows(), STRIP + 2);
+        float[] result = null;
+        int channels = 0;
+        int cols = x.cols();
+        for (int done = 0; done < x.rows();) {
+            int top = Math.clamp(done - 1, 0, x.rows() - window);
+            int end = top + window == x.rows() ? x.rows() : top + window - 1;
+            float[] part = new float[x.channels() * window * cols];
+            for (int c = 0; c < x.channels(); c++) {
+                System.arraycopy(x.values(), (c * x.rows() + top) * cols, part, c * window * cols, window * cols);
+            }
+            Tensor y = Grad.inference(() -> work.apply(Tensor.of(part, 1, x.channels(), window, cols)));
+            channels = y.dim(1);
+            float[] out = y.toFloatArray();
+            y.release();
+            if (result == null) {
+                result = new float[channels * x.rows() * up * cols * up];
+            }
+            for (int c = 0; c < channels; c++) {
+                System.arraycopy(out, (c * window + done - top) * up * cols * up, result, (c * x.rows() + done) * up * cols * up, (end - done) * up * cols * up);
+            }
+            done = end;
+        }
+        return new Planes(result, channels, x.rows() * up, cols * up);
     }
 
     private Tensor residual(Tensor x, String at) {
