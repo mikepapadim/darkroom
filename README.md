@@ -35,6 +35,8 @@ works may only come out different. A description took 5 to 9 s on a Core i9-1490
 jbang darkroom@mikepapadim
 ```
 
+JBang asks once whether you trust this source.
+
 Then open http://localhost:8104. The first start downloads 5.3 GB of networks to `~/.cache/darkroom`, and the first
 description another 2.7 GB. TornadoVM comes from Maven Central;
 there is no SDK to install. Without JBang: clone this repository and use `./run.sh`, with JDK 25.
