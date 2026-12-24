@@ -143,14 +143,14 @@ public class Studio {
                                 throw e;
                             }
                             LOG.warn("The GPU was full; trying once more");
-                            JitnnRuntime.reset();
+                            forget();
                             room(wanted, earlier != null, seed, emitter::emit);
                             work(prompt, earlier, order.from(), wanted / 16, seed, emitter::emit);
                         }
                     }
                 } catch (Throwable e) {
                     LOG.error("No picture", e);
-                    JitnnRuntime.reset();
+                    forget();
                     emitter.emit(problem(full(e) ? "The GPU has too little free memory. Close other programs that use it, or choose a smaller size." : "That did not work: " + e.getMessage()));
                 } finally {
                     waiting.decrementAndGet();
@@ -189,6 +189,28 @@ public class Studio {
 
     /** @param changeable whether its patches are there, so that it can be changed */
     public record Picture(String name, boolean changeable) {
+    }
+
+    /*
+     * The networks stay in the memory of the host between pictures, so that they are read from the disk once. On the GPU they take turns:
+     * JitnnRuntime.reset() frees it. Only the thread of the GPU uses them.
+     */
+    private PromptReader reader;
+    private Painter painter;
+    private Developer developer;
+
+    /** After a failure, everything starts afresh. */
+    private void forget() {
+        if (reader != null) {
+            reader.release();
+        }
+        if (painter != null) {
+            painter.release();
+        }
+        reader = null;
+        painter = null;
+        developer = null;
+        JitnnRuntime.reset();
     }
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
@@ -248,9 +270,10 @@ public class Studio {
         float[] read = prompts.get(prompt);
         if (read == null) {
             tell.accept(new News("Reading your words", 0, 0, null, null, seed, null));
-            var reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+            if (reader == null) {
+                reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+            }
             read = reader.read(prompt).toFloatArray();
-            reader.release();
             JitnnRuntime.reset();
             if (prompts.size() >= 16) {
                 prompts.clear();
@@ -260,7 +283,9 @@ public class Studio {
         }
         long began = System.nanoTime();
         tell.accept(new News("Painting", 0, since(start), null, null, seed, null));
-        var painter = new Painter(Files.PAINTER.path());
+        if (painter == null) {
+            painter = new Painter(Files.PAINTER.path());
+        }
         var preview = new Preview();
         var random = new Random(seed);
         float[] x = new float[patches * Painter.CHANNELS];
@@ -279,7 +304,6 @@ public class Studio {
             }
             tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(guess, side, side)), null, seed, null));
         }
-        painter.release();
         words.release();
         if (before != null) {
             before.release();
@@ -288,7 +312,10 @@ public class Studio {
         monitor.took("paint", "jitNN", "GPU", System.nanoTime() - began);
         began = System.nanoTime();
         tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null));
-        BufferedImage image = Print.image(new Developer(Files.DEVELOPER.path()).develop(x, side, side), side * 16);
+        if (developer == null) {
+            developer = new Developer(Files.DEVELOPER.path());
+        }
+        BufferedImage image = Print.image(developer.develop(x, side, side), side * 16);
         JitnnRuntime.reset();
         monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
         java.nio.file.Files.createDirectories(GALLERY);

@@ -13,6 +13,7 @@ final class Check {
     private static final Path FOLDER = Path.of(System.getProperty("check", "check"));
     private static final Path NUMBERS = FOLDER.resolve("ref/num");
     private static final int SIDE = 16;
+    private static Painter kept;
 
     public static void main(String[] args) throws Exception {
         for (String part : args) {
@@ -57,13 +58,13 @@ final class Check {
                 }
                 case "speed" -> { // the time of each step at the size of the default picture; with -Djitnn.profile=true, also of each operation
                     int side = Integer.getInteger("side", 64);
-                    Painter painter = painter();
+                    Painter painter = kept != null ? kept : painter();
                     var random = new java.util.Random(1);
                     float[] x = new float[side * side * Painter.CHANNELS];
                     for (int i = 0; i < x.length; i++) {
                         x[i] = (float) random.nextGaussian();
                     }
-                    for (int step = 0; step < 3; step++) {
+                    for (int step = 0; step < Integer.getInteger("steps", 3); step++) {
                         ai.beestream.jitnn.JitnnRuntime.kernelBreakdown();
                         long began = System.nanoTime();
                         painter.look(Tensor.of(x, 1, side * side, Painter.CHANNELS), Boolean.getBoolean("change") ? Tensor.of(x, 1, side * side, Painter.CHANNELS) : null, prompt(), 0.7f, side, side).toFloatArray();
@@ -71,6 +72,12 @@ final class Check {
                     }
                     ai.beestream.jitnn.JitnnRuntime.kernelBreakdown().entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1])).limit(16)
                             .forEach(e -> System.out.printf("%9.1f ms %5d x %s%n", e.getValue()[1] / 1e6, e.getValue()[0], e.getKey()));
+                    if (Boolean.getBoolean("keep")) {
+                        kept = painter;
+                    } else {
+                        painter.release();
+                    }
+                    ai.beestream.jitnn.JitnnRuntime.reset();
                 }
                 case "develop" -> {
                     float[] mine = new Developer(Files.DEVELOPER.path()).develop(numbers("clean.bin"), SIDE, SIDE);
