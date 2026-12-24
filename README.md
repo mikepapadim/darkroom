@@ -7,10 +7,10 @@ on your own GPU.
 
 <p align="center"><i>Java, a tornado and a beehive, made with Darkroom at 1024 x 1024.</i></p>
 
-![The prompt is typed, the tornado appears in red darkroom light, and then sharp and in colour](media/java-tornado.gif)
+![The prompt is typed, the tornado appears in red darkroom light, and then sharp and in colour. Above it, the page shows which library works on the CPU or the GPU](media/java-tornado.gif)
 
 [The video](media/java-tornado.mp4), and [another one](media/darkroom.mp4) with a library in a tree and an old fisherman. Painting is shown 6 and 8 times
-faster than it was on an RTX 3070, where this picture took 41.6 s.
+faster than it was on an RTX 3070, where this picture took 41 s.
 
 It is all Java, in one process, on one computer. No Python, no cloud:
 
@@ -44,7 +44,7 @@ Then open http://localhost:8104. The first start downloads 5.3 GB of networks to
 description another 2.7 GB. TornadoVM comes from Maven Central;
 there is no SDK to install. Without JBang: `./run.sh`, with JDK 25.
 
-You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, and about 16 GB of memory. A picture of 1024 x 1024
+You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, and 32 GB of memory: Java held 19 GB after several pictures here. A picture of 1024 x 1024
 takes up to 7 GB of the GPU, so close what else uses it. Smaller pictures need less. This has only been run on an RTX 3070 so far. There is no Mac version yet.
 
 `PORT` changes the port, `GPU_MEMORY` (6GB) how much of the GPU Java may use, and `DARKROOM_FOLDER` where the networks are.
@@ -85,9 +85,9 @@ The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](che
 
 | 1024 x 1024 on an RTX 3070 | |
 |---|---:|
-| Whole picture, six made on the page | 41.1 to 46.1 s |
+| Whole picture, seven made on the page | 41.0 to 46.1 s |
 | One step of the painter, warm | 3.8 s |
-| Developing | about 24 s |
+| Reading, painting and developing, for the picture in the video | 3.6 + 17.4 + 20.0 s |
 
 One picture of 512 x 512 took 17.8 s. Attention runs in 16 bits on the tensor cores; in 32 bits, a step took 20 s. Developing is slow because the strips travel between Java and the
 GPU after every convolution. That is the next thing to improve.
