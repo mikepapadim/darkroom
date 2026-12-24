@@ -1,7 +1,6 @@
 package darkroom;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -10,8 +9,6 @@ import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
 import ai.beestream.jitnn.Tensor;
-import ai.beestream.jitnn.gguf.GgufFile;
-import ai.beestream.jitnn.ops.Gguf;
 
 /**
  * The image transformer of FLUX.2 klein 4B. It looks at a noisy picture and at the prompt, and says
@@ -29,11 +26,10 @@ final class Painter {
     private static final int SINGLE = 20;
     private static final int TEXT = PromptReader.LENGTH;
 
-    private final GgufFile file;
-    private final Map<String, Tensor> weights = new HashMap<>();
+    private final Weights weights;
 
     Painter(Path weights) throws IOException {
-        this.file = GgufFile.open(weights);
+        this.weights = new Weights(weights);
     }
 
     /** Noise levels from 1 to 0. Larger pictures spend more of their steps on the rough shapes. */
@@ -95,8 +91,8 @@ final class Painter {
         for (int i = 0; i < 3; i++) {
             parts[i] = parts[i].reshape(1, qkv.dim(1), HEADS, HEAD).permute(0, 2, 1, 3);
         }
-        parts[0] = F.rmsNorm(parts[0], weight(norm + "query_norm.scale"), 1e-6f);
-        parts[1] = F.rmsNorm(parts[1], weight(norm + "key_norm.scale"), 1e-6f);
+        parts[0] = F.rmsNorm(parts[0], weights.get(norm + "query_norm.scale"), 1e-6f);
+        parts[1] = F.rmsNorm(parts[1], weights.get(norm + "key_norm.scale"), 1e-6f);
         return parts;
     }
 
@@ -159,21 +155,11 @@ final class Painter {
     }
 
     private Tensor linear(Tensor x, String name) {
-        return Gguf.linear(x, weight(name + ".weight"), null);
+        return weights.linear(x, name + ".weight");
     }
 
     /** The few layers that the file keeps in 16 bits. */
     private Tensor dense(Tensor x, String name) {
-        return F.linear(x, weight(name + ".weight").to(DType.F32), null);
-    }
-
-    private Tensor weight(String name) {
-        return weights.computeIfAbsent(name, n -> {
-            try {
-                return file.tensor(n, true); // mapping needs a field that TornadoVM 8.3.1 no longer has
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
+        return F.linear(x, weights.get(name + ".weight").to(DType.F32), null);
     }
 }

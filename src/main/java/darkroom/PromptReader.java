@@ -7,7 +7,6 @@ import java.util.Arrays;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
 import ai.beestream.jitnn.Tensor;
-import ai.beestream.jitnn.gguf.GgufFile;
 import ai.beestream.jitnn.nn.text.Tokenizer;
 import ai.beestream.jitnn.ops.Gguf;
 
@@ -22,11 +21,11 @@ final class PromptReader {
     private static final int PAD = 151643;
     private static final float EPS = 1e-6f;
 
-    private final GgufFile file;
+    private final Weights weights;
     private final Tokenizer tokenizer;
 
     PromptReader(Path weights, Path tokenizer) throws IOException {
-        this.file = GgufFile.open(weights);
+        this.weights = new Weights(weights);
         this.tokenizer = Tokenizer.load(tokenizer);
     }
 
@@ -63,36 +62,24 @@ final class PromptReader {
     }
 
     private Tensor embed(int[] ids) {
-        return F.embedding(Tensor.of(ids, 1, LENGTH), Gguf.dequantize(weight("token_embd.weight")));
+        return F.embedding(Tensor.of(ids, 1, LENGTH), Gguf.dequantize(weights.get("token_embd.weight")));
     }
 
     private Tensor layer(Tensor x, String at, Tensor mask) {
-        Tensor h = F.rmsNorm(x, weight(at + "attn_norm.weight"), EPS);
-        Tensor q = heads(Gguf.linear(h, weight(at + "attn_q.weight"), null), HEADS);
-        Tensor k = heads(Gguf.linear(h, weight(at + "attn_k.weight"), null), GROUPS);
-        Tensor v = heads(Gguf.linear(h, weight(at + "attn_v.weight"), null), GROUPS);
-        q = F.rope(F.rmsNorm(q, weight(at + "attn_q_norm.weight"), EPS), 1_000_000, 0, false);
-        k = F.rope(F.rmsNorm(k, weight(at + "attn_k_norm.weight"), EPS), 1_000_000, 0, false);
+        Tensor h = F.rmsNorm(x, weights.get(at + "attn_norm.weight"), EPS);
+        Tensor q = heads(weights.linear(h, at + "attn_q.weight"), HEADS);
+        Tensor k = heads(weights.linear(h, at + "attn_k.weight"), GROUPS);
+        Tensor v = heads(weights.linear(h, at + "attn_v.weight"), GROUPS);
+        q = F.rope(F.rmsNorm(q, weights.get(at + "attn_q_norm.weight"), EPS), 1_000_000, 0, false);
+        k = F.rope(F.rmsNorm(k, weights.get(at + "attn_k_norm.weight"), EPS), 1_000_000, 0, false);
         Tensor seen = F.scaledDotProductAttention(q, k, v, mask, false, -1);
-        x = x.add(Gguf.linear(seen.permute(0, 2, 1, 3).reshape(1, LENGTH, HEADS * HEAD), weight(at + "attn_output.weight"), null));
-        h = F.rmsNorm(x, weight(at + "ffn_norm.weight"), EPS);
-        Tensor gate = Gguf.linear(h, weight(at + "ffn_gate.weight"), null).silu();
-        return x.add(Gguf.linear(gate.mul(Gguf.linear(h, weight(at + "ffn_up.weight"), null)), weight(at + "ffn_down.weight"), null));
+        x = x.add(weights.linear(seen.permute(0, 2, 1, 3).reshape(1, LENGTH, HEADS * HEAD), at + "attn_output.weight"));
+        h = F.rmsNorm(x, weights.get(at + "ffn_norm.weight"), EPS);
+        Tensor gate = weights.linear(h, at + "ffn_gate.weight").silu();
+        return x.add(weights.linear(gate.mul(weights.linear(h, at + "ffn_up.weight")), at + "ffn_down.weight"));
     }
 
     private static Tensor heads(Tensor x, int heads) {
         return x.reshape(1, LENGTH, heads, HEAD).permute(0, 2, 1, 3);
-    }
-
-    private final java.util.Map<String, Tensor> weights = new java.util.HashMap<>();
-
-    private Tensor weight(String name) {
-        return weights.computeIfAbsent(name, n -> {
-            try {
-                return file.tensor(n, true); // mapping needs a field that TornadoVM 8.3.1 no longer has
-            } catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
-            }
-        });
     }
 }
