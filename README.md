@@ -3,10 +3,6 @@
 Describe a photograph, and watch it develop: rough and red after a few seconds, sharp and in colour at the end. 1024 x 1024 pixels, painted by Java
 on your own GPU.
 
-<p align="center"><img src="media/java-tornado.jpg" width="640" alt="A purple tornado with a glowing golden honeycomb rises from a cup of coffee, with bees and drops of honey around it"></p>
-
-<p align="center"><i>Java, a tornado and a beehive, made with Darkroom at 1024 x 1024.</i></p>
-
 ![The prompt is typed, the tornado appears in red darkroom light, and then sharp and in colour. Above it, the page shows which library works on the CPU or the GPU](media/java-tornado.gif)
 
 [The video](media/java-tornado.mp4), and [another one](media/darkroom.mp4) with a library in a tree and an old fisherman. Painting is shown 6 and 8 times
