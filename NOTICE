@@ -10,3 +10,6 @@ Qwen3.5 4B, Alibaba Cloud, Apache License 2.0; GGUF version by Unsloth
 src/main/resources/preview.txt was fitted with the encoder of FLUX.2 klein 4B on eight pictures made with that model.
 
 FLUX is a name of Black Forest Labs. They do not endorse this demo.
+
+The logos on the page belong to their projects: jinfer to Quixotic AI, jitNN to Beestream AI, and TornadoVM to the TornadoVM project. They do not endorse
+this demo.

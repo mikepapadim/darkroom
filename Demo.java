@@ -26,5 +26,8 @@
 //SOURCES src/main/java/darkroom/Main.java
 //FILES application.properties=src/main/resources/application.properties
 //FILES preview.txt=src/main/resources/preview.txt
+//FILES META-INF/resources/jinfer.png=src/main/resources/META-INF/resources/jinfer.png
+//FILES META-INF/resources/jitnn.svg=src/main/resources/META-INF/resources/jitnn.svg
+//FILES META-INF/resources/tornadovm.png=src/main/resources/META-INF/resources/tornadovm.png
 //FILES META-INF/resources/index.html=src/main/resources/META-INF/resources/index.html
 //RUNTIME_OPTIONS --add-opens=java.base/java.lang=ALL-UNNAMED --enable-native-access=ALL-UNNAMED --add-modules=jdk.incubator.vector -Xmx12g -XX:MaxDirectMemorySize=24g -XX:+UnlockExperimentalVMOptions -XX:+IgnoreUnrecognizedVMOptions -XX:-EnableJVMCI

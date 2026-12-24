@@ -39,6 +39,24 @@ public class Studio {
     private static final int STEPS = 4;
     private static final Pattern REFUSED = Pattern.compile("\\b(nude|nudes|naked|nsfw|porn\\w*|sex|sexy|sexual\\w*|erotic\\w*|topless|hentai|genital\\w*|lingerie|undress\\w*)\\b", Pattern.CASE_INSENSITIVE);
 
+    private static final String GPU = gpu();
+
+    /** The name of the NVIDIA GPU as the Linux driver tells it, or nothing. */
+    private static String gpu() {
+        try (var cards = java.nio.file.Files.newDirectoryStream(Path.of("/proc/driver/nvidia/gpus"))) {
+            for (Path card : cards) {
+                for (String line : java.nio.file.Files.readAllLines(card.resolve("information"))) {
+                    if (line.startsWith("Model:")) {
+                        return line.substring(6).strip();
+                    }
+                }
+            }
+        } catch (IOException e) {
+            // no such driver: the page just says GPU
+        }
+        return "";
+    }
+
     public record Order(String prompt, int size, Long seed) {
     }
 
@@ -47,21 +65,21 @@ public class Studio {
     }
 
     /** What the page asks for until it may paint. */
-    public record Status(boolean ready, String text, String problem) {
+    public record Status(boolean ready, String text, String problem, String gpu) {
     }
 
-    private volatile Status status = new Status(false, "Starting", "");
+    private volatile Status status = new Status(false, "Starting", "", GPU);
 
     void start(@Observes StartupEvent event) {
         Thread.ofPlatform().name("downloads").daemon().start(() -> {
             try {
                 for (Files file : Files.TO_PAINT) {
-                    file.get(part -> status = new Status(false, "Downloading the networks, " + (file.ordinal() + 1) + " of " + Files.TO_PAINT.size() + ": " + Math.round(part * 100) + " %", ""));
+                    file.get(part -> status = new Status(false, "Downloading the networks, " + (file.ordinal() + 1) + " of " + Files.TO_PAINT.size() + ": " + Math.round(part * 100) + " %", "", GPU));
                 }
-                status = new Status(true, "", "");
+                status = new Status(true, "", "", GPU);
             } catch (IOException | InterruptedException e) {
                 LOG.error("No download", e);
-                status = new Status(false, "", "The download failed: " + e.getMessage() + ". Start Darkroom again to continue it.");
+                status = new Status(false, "", "The download failed: " + e.getMessage() + ". Start Darkroom again to continue it.", GPU);
             }
         });
     }

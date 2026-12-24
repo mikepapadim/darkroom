@@ -17,21 +17,30 @@
     :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
     .row { display: flex; gap: 10px; margin: 12px 0; } .row label { flex: 1; font-size: 13px; color: var(--dim); } .row select, .row input { width: 100%; display: block; margin-top: 4px; color: var(--text); }
     #go { width: 100%; background: var(--red); color: #1b0502; border: 0; font-weight: 700; padding: 13px; }
-    #help { display: flex; gap: 8px; margin-top: 6px; } #help button { font-size: 13.5px; padding: 6px 10px; }
+    #help { display: flex; align-items: center; gap: 8px; margin-top: 6px; } #help button { font-size: 13.5px; padding: 6px 10px; }
+    #help a { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--dim); text-decoration: none; } #help a:hover { color: var(--text); } #help img { border-radius: 6px; }
+    .cpu { min-width: 200px; }
+    #line { display: flex; gap: 12px; margin-bottom: 14px; }
+    .chip { border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: grid; gap: 6px; align-content: start; } .chip b { font-size: 12px; color: var(--dim); font-weight: 600; padding-left: 4px; }
+    .gpu { flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); } .gpu b, #tornado { grid-column: 1 / -1; }
+    .step { display: flex; gap: 9px; align-items: center; padding: 7px 9px; border-radius: 8px; border: 1px solid transparent; font-size: 12.5px; line-height: 1.35; color: var(--dim); text-decoration: none; }
+    .step span { flex: 1; min-width: 0; } .step strong { display: flex; justify-content: space-between; gap: 8px; color: var(--text); font-size: 14px; } .step time { font-weight: 400; font-variant-numeric: tabular-nums; }
+    #line em { font-style: normal; font-weight: 700; color: #ffb39f; } .step em { font-size: 14px; } .step img { width: 34px; height: 34px; border-radius: 7px; object-fit: contain; }
+    .step.on { background: #3a140d; border-color: var(--red); } #tornado { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); text-decoration: none; padding-left: 9px; } #tornado img { height: 30px; }
     #ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; } #ideas button { font-size: 13.5px; padding: 6px 10px; }
-    #paper { position: relative; aspect-ratio: 1; max-height: calc(100vh - 130px); background: #1a0f0d; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 auto; }
+    #paper { position: relative; aspect-ratio: 1; max-height: max(360px, calc(100vh - 290px)); background: #1a0f0d; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 auto; }
     #paper img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .8s; } #paper img.on { opacity: 1; }
     #paper.wet::after { content: ""; position: absolute; inset: 0; background: #ff2a10; mix-blend-mode: multiply; opacity: .55; }
     #status { min-height: 24px; margin: 12px 0; display: flex; gap: 14px; align-items: center; } #status a { color: var(--red); }
     #wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; } #wall button { padding: 0; border: 0; overflow: hidden; aspect-ratio: 1; } #wall img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+    @media (max-width: 1100px) { #line { flex-direction: column; } } @media (max-width: 860px) { main { grid-template-columns: 1fr; } .gpu { grid-template-columns: 1fr; } }
 </style>
 <main>
     <section>
         <h1>Darkroom</h1>
         <p>Describe a photograph. Java paints it on your GPU, and nothing leaves this computer.</p>
         <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
-        <div id="help"><button id="describe">Describe it for me</button><button id="undo" hidden>Back to my words</button></div>
+        <div id="help"><button id="describe">Describe it for me</button><button id="undo" hidden>Back to my words</button><a href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener" title="Written on the CPU by jinfer, from Quixotic AI"><img src="jinfer.png" alt="" width="28" height="28">jinfer</a></div>
         <div class="row">
             <label>Size<select id="size"><option value="512">512, quick</option><option value="768">768</option><option value="1024" selected>1024, best</option></select></label>
             <label>Seed<input id="seed" inputmode="numeric" placeholder="random"></label>
@@ -40,6 +49,17 @@
         <div id="ideas"></div>
     </section>
     <section>
+        <div id="line" aria-label="What runs where">
+            <div class="chip cpu"><b>CPU</b>
+                <a class="step" id="s-describe" href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener"><img src="jinfer.png" alt=""><span><strong>Describe<time></time></strong>Qwen3.5 4B<br><em>jinfer</em></span></a>
+            </div>
+            <div class="chip gpu"><b id="card">GPU</b>
+                <a class="step" id="s-read" href="https://github.com/beestream-ai/jitNN" target="_blank" rel="noopener"><img src="jitnn.svg" alt=""><span><strong>Read<time></time></strong>Qwen3 4B<br><em>jitNN</em></span></a>
+                <a class="step" id="s-paint" href="https://github.com/beestream-ai/jitNN" target="_blank" rel="noopener"><img src="jitnn.svg" alt=""><span><strong>Paint<time></time></strong>FLUX.2 klein 4B<br><em>jitNN</em></span></a>
+                <a class="step" id="s-develop" href="https://github.com/beestream-ai/jitNN" target="_blank" rel="noopener"><img src="jitnn.svg" alt=""><span><strong>Develop<time></time></strong>FLUX.2 decoder<br><em>jitNN</em></span></a>
+                <a id="tornado" href="https://github.com/beehive-lab/TornadoVM" target="_blank" rel="noopener"><img src="tornadovm.png" alt="TornadoVM"><span>turns the Java of jitNN into code for this GPU</span></a>
+            </div>
+        </div>
         <div id="paper"><img id="rough" alt=""><img id="sharp" alt=""></div>
         <div id="status" role="status"></div>
         <div id="wall"></div>
@@ -76,6 +96,15 @@
         const a = Object.assign(document.createElement('a'), {href: url, download: 'darkroom-' + name, textContent: 'Save'});
         $('status').replaceChildren(text, a);
     }
+    // lights up what is at work, and leaves the time it took
+    let working, since;
+    function work(id) {
+        if (working === id) return;
+        if (working) { $(working).classList.remove('on'); $(working).querySelector('time').textContent = ((performance.now() - since) / 1000).toFixed(1) + ' s'; }
+        if (id) { $(id).classList.add('on'); $(id).querySelector('time').textContent = ''; since = performance.now(); }
+        working = id;
+    }
+    function rest(...ids) { for (const id of ids) $(id).querySelector('time').textContent = ''; }
     let mine = '';
     $('undo').onclick = () => { $('prompt').value = mine; $('undo').hidden = true; $('prompt').focus(); };
     $('describe').onclick = async () => {
@@ -85,7 +114,7 @@
             const answer = await fetch('api/describe', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: idea})});
             await lines(answer, words => {
                 if (words.problem) throw new Error(words.problem);
-                if (words.stage) $('status').textContent = words.stage;
+                if (words.stage) { $('status').textContent = words.stage; if (words.stage === 'Writing') work('s-describe'); }
                 if (words.text) { text += words.text; $('prompt').value = text.trimStart(); $('prompt').scrollTop = 1e6; }
             });
             $('prompt').value = text.trim(); mine = idea; $('undo').hidden = false;
@@ -94,6 +123,7 @@
             $('prompt').value = idea;
             $('status').textContent = e.message;
         }
+        work(null);
         $('describe').disabled = $('prompt').readOnly = false; $('go').disabled = !wasReady;
     };
     async function lines(answer, each) {
@@ -108,6 +138,7 @@
         const began = performance.now(); let now = 'Starting';
         $('go').disabled = $('describe').disabled = true;
         for (const img of [$('rough'), $('sharp')]) { img.classList.remove('on'); }
+        rest('s-read', 's-paint', 's-develop');
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
         try {
             const seed = $('seed').value.trim();
@@ -116,6 +147,7 @@
             await lines(answer, news => {
                 if (news.problem) throw new Error(news.problem);
                 now = news.stage === 'Painting' ? 'Painting, step ' + Math.min(4, news.step + 1) + ' of 4' : news.stage;
+                work({'Reading your words': 's-read', 'Painting': 's-paint', 'Developing': 's-develop'}[news.stage] || null);
                 if (news.preview) show($('rough'), news.preview, true);
                 if (news.file) end = news;
             });
@@ -128,16 +160,18 @@
             clearInterval(clock);
             $('status').textContent = e.message;
         }
+        work(null);
         $('go').disabled = $('describe').disabled = false;
     };
     $('prompt').value = ideas['Fox in the rain'];
     wall();
     (async () => {
-        for (let s; !(s = await (await fetch('api/status')).json()).ready; await new Promise(r => setTimeout(r, 700))) {
+        let s; for (; !(s = await (await fetch('api/status')).json()).ready; await new Promise(r => setTimeout(r, 700))) {
             $('go').disabled = true;
             $('status').textContent = s.problem || s.text;
             if (s.problem) return;
         }
+        if (s.gpu) $('card').textContent = 'GPU, ' + s.gpu;
         if ($('go').disabled) { $('go').disabled = false; $('status').textContent = ''; }
     })();
 </script>
