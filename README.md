@@ -32,15 +32,14 @@ works may only come out different. A description took 5 to 9 s on a Core i9-1490
 ## Run it
 
 ```bash
-git clone https://github.com/mikepapadim/darkroom && cd darkroom
-jbang darkroom
+jbang darkroom@mikepapadim
 ```
 
 Then open http://localhost:8104. The first start downloads 5.3 GB of networks to `~/.cache/darkroom`, and the first
 description another 2.7 GB. TornadoVM comes from Maven Central;
-there is no SDK to install. Without JBang: `./run.sh`, with JDK 25.
+there is no SDK to install. Without JBang: clone this repository and use `./run.sh`, with JDK 25.
 
-You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, and 32 GB of memory: Java held 19 GB after several pictures here. A picture of 1024 x 1024
+You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held 19 GB after several pictures here. A picture of 1024 x 1024
 takes up to 7 GB of the GPU, so close what else uses it. Smaller pictures need less. This has only been run on an RTX 3070 so far. There is no Mac version yet.
 
 `PORT` changes the port, `GPU_MEMORY` (6GB) how much of the GPU Java may use, and `DARKROOM_FOLDER` where the networks are.
@@ -61,8 +60,9 @@ A picture is a grid of patches of 16 x 16 pixels, with 128 numbers each. It star
 2. [`Painter`](src/main/java/darkroom/Painter.java) is the transformer, with 25 layers. It looks at the noise and the words, and says where the
    clean picture lies. Four such steps are enough.
 3. [`Preview`](src/main/java/darkroom/Preview.java) turns the patches into rough colours with one small matrix, for the red picture on the page.
-4. [`Developer`](src/main/java/darkroom/Developer.java) is the decoder, which makes the pixels. It works in strips, and counts the numbers for each group norm over the
-   whole picture first, so there are no seams.
+4. [`Developer`](src/main/java/darkroom/Developer.java) is the decoder, which makes the pixels. Its picture never
+   leaves the GPU: [`Kernels`](src/main/java/darkroom/Kernels.java) has the group norm, written in Java with `KernelContext`, and cuDNN does the
+   convolutions in 16 bits, a few rows at a time, since cuDNN needs much memory of its own. The norm looks at the whole picture, so there are no seams.
 
 The three do not fit into 8 GB together, so they take turns.
 
@@ -75,18 +75,19 @@ The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](che
 |---|---:|---:|
 | Words, after 27 layers | 1.000000 | 0.00000 |
 | Patches, after all four steps | 0.999982 | 0.00599 |
-| Pixels | 1.000000 | 0.00000 |
+| Pixels | 1.000000 | 0.00041 |
 
 ## How fast?
 
 | 1024 x 1024 on an RTX 3070 | |
 |---|---:|
-| Whole picture, seven made on the page | 41.0 to 46.1 s |
+| Whole picture, two in a row | 28.9 and 25.9 s |
 | One step of the painter, warm | 3.8 s |
-| Reading, painting and developing, for the picture in the video | 3.6 + 17.4 + 20.0 s |
+| Reading, painting and developing, for the second | 3.8 + 18.4 + 3.7 s |
 
-One picture of 512 x 512 took 17.8 s. Attention runs in 16 bits on the tensor cores; in 32 bits, a step took 20 s. Developing is slow because the strips travel between Java and the
-GPU after every convolution. That is the next thing to improve.
+Attention runs in 16 bits on the tensor cores; in 32 bits, a step took 20 s. The first version of the decoder sent every strip from Java to the GPU and
+back, and took 20 s for this size. The new one differs from it by at most 1 of 255 in any colour of a test picture. Next is the painter, which unpacks its
+4-bit weights again in every step.
 
 ## Please note
 

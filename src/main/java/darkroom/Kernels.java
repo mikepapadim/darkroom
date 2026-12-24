@@ -17,7 +17,7 @@ final class Kernels {
 
     private static final int GROUPS = 32;
     /** How many numbers a strip holds, going in and coming out together. */
-    private static final int NUMBERS_AT_ONCE = Integer.getInteger("strip.numbers", 1 << 25);
+    private static final int NUMBERS_AT_ONCE = Integer.getInteger("strip.numbers", 1 << 23);
 
     private Kernels() {
     }

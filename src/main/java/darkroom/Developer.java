@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
+import org.jboss.logging.Logger;
+
 import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
@@ -21,6 +23,7 @@ import ai.beestream.jitnn.io.SafeTensors;
 /** Develops the painter's patches into pixels: the decoder of FLUX.2. */
 final class Developer {
 
+    private static final Logger LOG = Logger.getLogger("Darkroom");
     private static final int STRIP = Integer.getInteger("strip", 62);
 
     private static final int LOOKING = 2048;
@@ -89,7 +92,12 @@ final class Developer {
         }).toFloatArray();
         JitnnRuntime.reset();
         if (ON_GPU) {
-            return enlarge(x, h, w);
+            try {
+                return enlarge(x, h, w);
+            } catch (RuntimeException e) {
+                LOG.warnf("Developing the slow way, since the fast one did not work (it needs cuDNN 9 and about 2.5 GB on the GPU): %s", e.getMessage());
+                JitnnRuntime.reset();
+            }
         }
         var picture = new Planes(x, 512, h, w);
         for (int block = 0; block < 4; block++) {
