@@ -34,6 +34,12 @@ final class Check {
                     float[] mine = painter().look(noise(), prompt(), level, SIDE, SIDE).toFloatArray();
                     compare("first look", mine, numbers("look.bin"), 0, mine.length);
                 }
+                case "change" -> { // the first look with an earlier picture beside the noise
+                    float level = Painter.levels(4, SIDE * SIDE)[0];
+                    Tensor earlier = Tensor.of(numbers("clean.bin"), 1, SIDE * SIDE, 128);
+                    float[] mine = painter().look(noise(), earlier, prompt(), level, SIDE, SIDE).toFloatArray();
+                    compare("first look, with an earlier picture", mine, numbers("change.bin"), 0, mine.length);
+                }
                 case "paint" -> {
                     float[] levels = Painter.levels(4, SIDE * SIDE);
                     System.out.println("levels " + java.util.Arrays.toString(levels));
@@ -60,7 +66,7 @@ final class Check {
                     for (int step = 0; step < 3; step++) {
                         ai.beestream.jitnn.JitnnRuntime.kernelBreakdown();
                         long began = System.nanoTime();
-                        painter.look(Tensor.of(x, 1, side * side, Painter.CHANNELS), prompt(), 0.7f, side, side).toFloatArray();
+                        painter.look(Tensor.of(x, 1, side * side, Painter.CHANNELS), Boolean.getBoolean("change") ? Tensor.of(x, 1, side * side, Painter.CHANNELS) : null, prompt(), 0.7f, side, side).toFloatArray();
                         System.out.printf("step %d: %.0f ms%n", step + 1, (System.nanoTime() - began) / 1e6);
                     }
                     ai.beestream.jitnn.JitnnRuntime.kernelBreakdown().entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1])).limit(16)

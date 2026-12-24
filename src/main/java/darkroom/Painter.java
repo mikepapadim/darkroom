@@ -28,6 +28,8 @@ final class Painter {
     private static final int SINGLE = 20;
     private static final int TEXT = PromptReader.LENGTH;
 
+    private static final int AT_ONCE = Integer.getInteger("at.once", 2304);
+
     private final Weights weights;
 
     Painter(Path weights) throws IOException {
@@ -59,10 +61,19 @@ final class Painter {
         return levels;
     }
 
-    /** One look at the picture [1, rows * cols, 128]; the result has the same shape. */
     Tensor look(Tensor picture, Tensor prompt, float level, int rows, int cols) {
-        int patches = rows * cols;
-        Tensor[] turn = turns(rows, cols);
+        return look(picture, null, prompt, level, rows, cols);
+    }
+
+    /**
+     * One look at the picture [1, rows * cols, 128]; the result has the same shape. With an earlier picture of the same size, the prompt
+     * says what to change in it: the painter sees its patches too, as if from another time.
+     */
+    Tensor look(Tensor noisy, Tensor earlier, Tensor prompt, float level, int rows, int cols) {
+        int wanted = rows * cols;
+        int patches = earlier == null ? wanted : 2 * wanted;
+        Tensor picture = earlier == null ? noisy : Tensor.cat(1, noisy, earlier);
+        Tensor[] turn = turns(rows, cols, earlier != null);
         return Grad.inference(() -> {
             Tensor time = dense(dense(clock(level), "time_in.in_layer").silu(), "time_in.out_layer").silu();
             Tensor[] forPicture = dense(time, "double_stream_modulation_img.lin").reshape(1, 1, 6 * WIDTH).chunk(6, 2);
@@ -78,20 +89,37 @@ final class Painter {
                 Tensor seen = attention(Tensor.cat(1, b[0], a[0]), Tensor.cat(1, b[1], a[1]), Tensor.cat(1, b[2], a[2]), turn);
                 x = x.add(linear(seen.narrow(1, TEXT, patches), at + "img_attn.proj").mul(forPicture[2]));
                 text = text.add(linear(seen.narrow(1, 0, TEXT), at + "txt_attn.proj").mul(forText[2]));
-                x = x.add(think(moved(x, forPicture[3], forPicture[4]), at + "img_mlp.").mul(forPicture[5]));
+                x = x.add(inParts(moved(x, forPicture[3], forPicture[4]), part -> think(part, at + "img_mlp.")).mul(forPicture[5]));
                 text = text.add(think(moved(text, forText[3], forText[4]), at + "txt_mlp.").mul(forText[5]));
             }
             x = Tensor.cat(1, text, x);
             for (int i = 0; i < SINGLE; i++) {
                 String at = "single_blocks." + i + ".";
-                Tensor[] both = linear(moved(x, forBoth[0], forBoth[1]), at + "linear1").split(2, 3 * WIDTH, 2 * INNER);
-                Tensor[] a = split(both[0], at + "norm.");
-                Tensor out = Tensor.cat(2, attention(a[0], a[1], a[2], turn), gated(both[1]));
+                // questions, keys, values and the gated numbers, side by side
+                Tensor both = inParts(moved(x, forBoth[0], forBoth[1]), part -> {
+                    Tensor[] wide = linear(part, at + "linear1").split(2, 3 * WIDTH, 2 * INNER);
+                    return Tensor.cat(2, wide[0], gated(wide[1]));
+                });
+                Tensor[] a = split(both.narrow(2, 0, 3 * WIDTH), at + "norm.");
+                Tensor out = Tensor.cat(2, attention(a[0], a[1], a[2], turn), both.narrow(2, 3 * WIDTH, INNER));
                 x = x.add(linear(out, at + "linear2").mul(forBoth[2]));
             }
             Tensor[] last = dense(time, "final_layer.adaLN_modulation.1").reshape(1, 1, 2 * WIDTH).chunk(2, 2);
-            return dense(moved(x.narrow(1, TEXT, patches), last[0], last[1]), "final_layer.linear");
+            return dense(moved(x.narrow(1, TEXT, wanted), last[0], last[1]), "final_layer.linear");
         });
+    }
+
+    /** Works on some words or patches at a time, since the layers inside are up to nine times wider than what goes in and out. */
+    private static Tensor inParts(Tensor x, java.util.function.UnaryOperator<Tensor> work) {
+        int words = x.dim(1);
+        if (words <= AT_ONCE) {
+            return work.apply(x);
+        }
+        var parts = new Tensor[Math.ceilDiv(words, AT_ONCE)];
+        for (int i = 0; i < parts.length; i++) {
+            parts[i] = work.apply(x.narrow(1, i * AT_ONCE, Math.min(AT_ONCE, words - i * AT_ONCE)));
+        }
+        return Tensor.cat(1, parts);
     }
 
     private Tensor[] questions(Tensor x, String at) {
@@ -143,15 +171,17 @@ final class Painter {
 
     private final Map<Long, Tensor[]> turns = new HashMap<>();
 
-    /** Cosine and sine for each word and patch: 16 angles each for time (unused), row, column and place in the text. */
-    private Tensor[] turns(int rows, int cols) {
-        return turns.computeIfAbsent((long) rows << 32 | cols, _ -> {
-            int words = TEXT + rows * cols;
+    /** Cosine and sine for each word and patch: 16 angles each for time (10 for the earlier picture), row, column and place in the text. */
+    private Tensor[] turns(int rows, int cols, boolean twice) {
+        return turns.computeIfAbsent((long) rows << 32 | cols << 1 | (twice ? 1 : 0), _ -> {
+            int one = rows * cols;
+            int words = TEXT + (twice ? 2 * one : one);
             float[] cos = new float[words * 64];
             float[] sin = new float[words * 64];
             for (int w = 0; w < words; w++) {
-                int patch = w - TEXT;
-                int[] place = {0, patch < 0 ? 0 : patch / cols, patch < 0 ? 0 : patch % cols, patch < 0 ? w : 0};
+                boolean earlier = w >= TEXT + one;
+                int patch = earlier ? w - TEXT - one : w - TEXT;
+                int[] place = {earlier ? 10 : 0, patch < 0 ? 0 : patch / cols, patch < 0 ? 0 : patch % cols, patch < 0 ? w : 0};
                 for (int i = 0; i < 64; i++) {
                     double angle = place[i / 16] * Math.pow(2000, -(i % 16) / 16.0);
                     cos[w * 64 + i] = (float) Math.cos(angle);
