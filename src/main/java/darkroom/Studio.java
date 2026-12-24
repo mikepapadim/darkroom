@@ -57,11 +57,24 @@ public class Studio {
         return "";
     }
 
-    public record Order(String prompt, Integer size, Long seed, String from) {
+    /**
+     * @param from   an earlier picture to change
+     * @param larger whether to print that picture again at 1024 x 1024, with its own words
+     * @param count  how many drafts to make, with seeds that follow each other
+     */
+    public record Order(String prompt, Integer size, Long seed, String from, Boolean larger, Integer count) {
+    }
+
+    /** What the thread of the GPU does for an order. */
+    private record Job(String prompt, float[] earlier, String from, boolean larger, int side, long seed, int count) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
-    public record News(String stage, int step, double seconds, String preview, String file, long seed, String problem) {
+    public record News(String stage, int step, double seconds, String preview, String file, long seed, String problem, int draft) {
+
+        News(String stage, int step, double seconds, String preview, String file, long seed, String problem) {
+            this(stage, step, seconds, preview, file, seed, problem, 0);
+        }
     }
 
     /** What the page asks for until it may paint. */
@@ -106,19 +119,25 @@ public class Studio {
     @jakarta.ws.rs.Path("paint")
     @Produces("application/x-ndjson")
     public Multi<News> paint(Order order) {
-        String prompt = order.prompt() == null ? "" : order.prompt().strip();
+        boolean larger = Boolean.TRUE.equals(order.larger());
+        String words = order.prompt() == null ? "" : order.prompt().strip();
         int size = Math.clamp(order.size() == null ? 1024 : order.size(), 256, 1024) / 256 * 256;
         float[] earlier;
         try {
             earlier = order.from() == null ? null : patches(order.from());
+            if (larger && earlier != null && words.isEmpty()) {
+                words = java.nio.file.Files.readString(wordsOf(order.from()));
+            }
         } catch (IOException e) {
             return Multi.createFrom().item(problem("This picture cannot be changed: Darkroom no longer has its patches."));
         }
-        if (earlier != null) {
+        String prompt = words;
+        if (earlier != null && !larger) {
             size = (int) Math.sqrt(earlier.length / Painter.CHANNELS) * 16;
         }
-        int wanted = size;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
+        int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
+        var job = new Job(prompt, earlier, order.from(), larger, (larger ? 1024 : size) / 16, seed, earlier == null ? count : 1);
         if (!status.ready()) {
             return Multi.createFrom().item(problem("The networks are not here yet."));
         }
@@ -135,17 +154,17 @@ public class Studio {
             gpu.execute(() -> {
                 try {
                     if (!emitter.isCancelled()) {
-                        room(wanted, earlier != null, seed, emitter::emit);
+                        room(job, emitter::emit);
                         try {
-                            work(prompt, earlier, order.from(), wanted / 16, seed, emitter::emit);
+                            work(job, emitter::emit);
                         } catch (RuntimeException e) {
                             if (!full(e)) {
                                 throw e;
                             }
                             LOG.warn("The GPU was full; trying once more");
                             forget();
-                            room(wanted, earlier != null, seed, emitter::emit);
-                            work(prompt, earlier, order.from(), wanted / 16, seed, emitter::emit);
+                            room(job, emitter::emit);
+                            work(job, emitter::emit);
                         }
                     }
                 } catch (Throwable e) {
@@ -214,11 +233,11 @@ public class Studio {
     }
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
-    private void room(int size, boolean change, long seed, Consumer<News> tell) {
-        double needed = (size <= 512 ? 4.0 : change ? 6.2 : 5.6) * (1 << 30);
+    private void room(Job job, Consumer<News> tell) {
+        double needed = (job.side() <= 32 ? 4.0 : job.earlier() != null ? 6.2 : 5.6) * (1 << 30);
         for (int i = 0; i < 60 && monitor.free() < needed; i++) {
             if (i == 0) {
-                tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, seed, null));
+                tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, job.seed(), null));
             }
             try {
                 Thread.sleep(1000);
@@ -243,6 +262,11 @@ public class Studio {
         return GALLERY.resolve("patches").resolve(name.replace(".png", ".f32"));
     }
 
+    /** The words of a picture, for a larger print. */
+    private static Path wordsOf(String name) {
+        return GALLERY.resolve("patches").resolve(name.replace(".png", ".txt"));
+    }
+
     static boolean named(String name) {
         return name.matches("[0-9]+-[0-9]+\\.png");
     }
@@ -264,45 +288,19 @@ public class Studio {
         java.nio.file.Files.write(patchesOf(name), bytes.array());
     }
 
-    private void work(String prompt, float[] earlier, String from, int side, long seed, Consumer<News> tell) throws IOException {
+    private void work(Job job, Consumer<News> tell) throws IOException {
         long start = System.nanoTime();
-        int patches = side * side;
-        float[] read = prompts.get(prompt);
-        if (read == null) {
-            tell.accept(new News("Reading your words", 0, 0, null, null, seed, null));
-            if (reader == null) {
-                reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
-            }
-            read = reader.read(prompt).toFloatArray();
-            JitnnRuntime.reset();
-            if (prompts.size() >= 16) {
-                prompts.clear();
-            }
-            prompts.put(prompt, read);
-            monitor.took("read", "jitNN", "GPU", System.nanoTime() - start);
-        }
+        float[] read = read(job, tell);
         long began = System.nanoTime();
-        tell.accept(new News("Painting", 0, since(start), null, null, seed, null));
+        tell.accept(new News("Painting", 0, since(start), null, null, job.seed(), null));
         if (painter == null) {
             painter = new Painter(Files.PAINTER.path());
         }
-        var preview = new Preview();
-        var random = new Random(seed);
-        float[] x = new float[patches * Painter.CHANNELS];
-        for (int i = 0; i < x.length; i++) {
-            x[i] = (float) random.nextGaussian();
-        }
         Tensor words = Tensor.persistent(Tensor.of(read, 1, PromptReader.LENGTH, read.length / PromptReader.LENGTH));
-        Tensor before = earlier == null ? null : Tensor.persistent(Tensor.of(earlier, 1, patches, Painter.CHANNELS));
-        float[] levels = Painter.levels(STEPS, patches);
-        for (int step = 0; step < STEPS; step++) {
-            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), before, words, levels[step], side, side).toFloatArray();
-            float[] guess = new float[x.length];
-            for (int i = 0; i < x.length; i++) {
-                guess[i] = x[i] - levels[step] * way[i];
-                x[i] += (levels[step + 1] - levels[step]) * way[i];
-            }
-            tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(guess, side, side)), null, seed, null));
+        Tensor before = job.earlier() == null ? null : Tensor.persistent(Tensor.of(job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
+        var painted = new float[job.count()][];
+        for (int draft = 0; draft < job.count(); draft++) {
+            painted[draft] = paint(job, draft, words, before, start, tell);
         }
         words.release();
         if (before != null) {
@@ -311,19 +309,68 @@ public class Studio {
         JitnnRuntime.reset();
         monitor.took("paint", "jitNN", "GPU", System.nanoTime() - began);
         began = System.nanoTime();
-        tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null));
         if (developer == null) {
             developer = new Developer(Files.DEVELOPER.path());
         }
-        BufferedImage image = Print.image(developer.develop(x, side, side), side * 16);
-        JitnnRuntime.reset();
-        monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
         java.nio.file.Files.createDirectories(GALLERY);
-        String name = System.currentTimeMillis() + "-" + seed + ".png";
-        Print.write(image, GALLERY.resolve(name), from == null ? prompt : prompt + " (a change of " + from + ")", seed);
-        keep(x, name);
-        LOG.infof("%d x %d in %.1f s", side * 16, side * 16, since(start));
-        tell.accept(new News("Done", STEPS, since(start), null, name, seed, null));
+        for (int draft = 0; draft < job.count(); draft++) {
+            long seed = job.seed() + draft;
+            tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null, draft));
+            BufferedImage image = Print.image(developer.develop(painted[draft], job.side(), job.side()), job.side() * 16);
+            JitnnRuntime.reset();
+            String name = System.currentTimeMillis() + "-" + seed + ".png";
+            String from = job.from() == null ? "" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
+            Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed);
+            keep(painted[draft], name);
+            java.nio.file.Files.writeString(wordsOf(name), job.prompt());
+            tell.accept(new News(draft == job.count() - 1 ? "Done" : "Developed", STEPS, since(start), null, name, seed, null, draft));
+        }
+        monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
+        LOG.infof("%d of %d x %d in %.1f s", job.count(), job.side() * 16, job.side() * 16, since(start));
+    }
+
+    /** What the network has in mind after reading the words. */
+    private float[] read(Job job, Consumer<News> tell) throws IOException {
+        float[] read = prompts.get(job.prompt());
+        if (read == null) {
+            long began = System.nanoTime();
+            tell.accept(new News("Reading your words", 0, 0, null, null, job.seed(), null));
+            if (reader == null) {
+                reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+            }
+            read = reader.read(job.prompt()).toFloatArray();
+            JitnnRuntime.reset();
+            if (prompts.size() >= 16) {
+                prompts.clear();
+            }
+            prompts.put(job.prompt(), read);
+            monitor.took("read", "jitNN", "GPU", System.nanoTime() - began);
+        }
+        return read;
+    }
+
+    /** From noise to the patches of a clean picture. */
+    private float[] paint(Job job, int draft, Tensor words, Tensor before, long start, Consumer<News> tell) throws IOException {
+        int side = job.side();
+        int patches = side * side;
+        long seed = job.seed() + draft;
+        var preview = new Preview();
+        var random = new Random(seed);
+        float[] x = new float[patches * Painter.CHANNELS];
+        for (int i = 0; i < x.length; i++) {
+            x[i] = (float) random.nextGaussian();
+        }
+        float[] levels = Painter.levels(STEPS, patches);
+        for (int step = 0; step < STEPS; step++) {
+            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), before, words, levels[step], side, side).toFloatArray();
+            float[] guess = new float[x.length];
+            for (int i = 0; i < x.length; i++) {
+                guess[i] = x[i] - levels[step] * way[i];
+                x[i] += (levels[step + 1] - levels[step]) * way[i];
+            }
+            tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(guess, side, side)), null, seed, null, draft));
+        }
+        return x;
     }
 
     private static News problem(String text) {
