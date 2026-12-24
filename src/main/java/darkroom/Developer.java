@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
+import ai.beestream.jitnn.Autocast;
+import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
 import ai.beestream.jitnn.JitnnRuntime;
@@ -20,6 +22,9 @@ import ai.beestream.jitnn.io.SafeTensors;
 final class Developer {
 
     private static final int STRIP = Integer.getInteger("strip", 62);
+
+    /** Without a GPU, or with -Dstrips=true, everything runs in 32 bits and in strips, as in the reference. */
+    private static final boolean ON_GPU = !"cpu".equals(System.getProperty("jitnn.backend")) && !Boolean.getBoolean("strips");
 
     /** Numbers in the memory of the host. */
     private record Weight(float[] values, int[] dims) {
@@ -81,6 +86,9 @@ final class Developer {
             return residual(p, "decoder.mid_block.resnets.1.");
         }).toFloatArray();
         JitnnRuntime.reset();
+        if (ON_GPU) {
+            return enlarge(x, h, w);
+        }
         var picture = new Planes(x, 512, h, w);
         for (int block = 0; block < 4; block++) {
             String at = "decoder.up_blocks." + block + ".";
@@ -92,6 +100,50 @@ final class Developer {
             }
         }
         return normalised(picture, "decoder.conv_norm_out", "decoder.conv_out").values();
+    }
+
+    /** The large part of the decoder, in 16 bits and without leaving the GPU. */
+    private float[] enlarge(float[] middle, int h, int w) {
+        var kept = new HashMap<String, Tensor>();
+        try {
+            Tensor pixels = Grad.inference(() -> {
+                try (var half = Autocast.enableHalf()) {
+                    Tensor x = Tensor.of(middle, 1, 512, h, w).half();
+                    for (int block = 0; block < 4; block++) {
+                        String at = "decoder.up_blocks." + block + ".";
+                        for (int i = 0; i < 3; i++) {
+                            String layer = at + "resnets." + i + ".";
+                            Tensor y = halfConv(halfNorm(x, layer + "norm1", kept), layer + "conv1", 1, kept);
+                            y = halfConv(halfNorm(y, layer + "norm2", kept), layer + "conv2", 1, kept);
+                            x = y.add(weights.containsKey(layer + "conv_shortcut.weight") ? halfConv(x, layer + "conv_shortcut", 0, kept) : x);
+                        }
+                        if (block < 3) {
+                            x = halfConv(Kernels.twice(x), at + "upsamplers.0.conv", 1, kept);
+                        }
+                    }
+                    return halfConv(halfNorm(x, "decoder.conv_norm_out", kept), "decoder.conv_out", 1, kept).to(DType.F32);
+                }
+            });
+            return pixels.toFloatArray();
+        } finally {
+            kept.values().forEach(Tensor::release);
+        }
+    }
+
+    private Tensor halfNorm(Tensor x, String name, Map<String, Tensor> kept) {
+        return Kernels.normSilu(x, keep(name + ".weight", kept), keep(name + ".bias", kept));
+    }
+
+    private Tensor halfConv(Tensor x, String name, int padding, Map<String, Tensor> kept) {
+        return F.conv2d(x, keep(name + ".weight", kept), keep(name + ".bias", kept), 1, padding, 1, 1);
+    }
+
+    /** A weight that stays on the GPU: in 16 bits for a convolution, in 32 for a norm or a bias. */
+    private Tensor keep(String name, Map<String, Tensor> kept) {
+        return kept.computeIfAbsent(name, n -> {
+            Weight w = weights.get(n);
+            return w.dims().length == 4 ? Tensor.persistentHalf(w.values(), w.dims()) : Tensor.persistent(Tensor.of(w.values(), w.dims()));
+        });
     }
 
     /** A stack of images in the memory of the host. */
