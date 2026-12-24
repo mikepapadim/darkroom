@@ -43,7 +43,7 @@ final class Print {
         Tensor read = Tensor.persistent(Tensor.of(prompt, 1, PromptReader.LENGTH, prompt.length / PromptReader.LENGTH));
         float[] levels = Painter.levels(4, patches);
         for (int step = 0; step < 4; step++) {
-            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), read, levels[step], side, side).toFloatArray();
+            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), new Frame(side, side), read, levels[step]).toFloatArray();
             for (int i = 0; i < x.length; i++) {
                 x[i] += (levels[step + 1] - levels[step]) * way[i];
             }
@@ -68,7 +68,7 @@ final class Print {
         long start = System.nanoTime();
         float[] rgb = new Developer(Files.DEVELOPER.path()).develop(x, side, side);
         lap("develop", start);
-        write(image(rgb, side * 16), Path.of(file), "", 0);
+        write(image(rgb, new Frame(side, side)), Path.of(file), "", 0);
     }
 
     private static long lap(String what, long start) {
@@ -77,11 +77,12 @@ final class Print {
         return now;
     }
 
-    static BufferedImage image(float[] rgb, int size) {
-        var picture = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
-        int all = size * size;
+    static BufferedImage image(float[] rgb, Frame frame) {
+        int width = frame.width();
+        var picture = new BufferedImage(width, frame.height(), BufferedImage.TYPE_INT_RGB);
+        int all = width * frame.height();
         for (int i = 0; i < all; i++) {
-            picture.setRGB(i % size, i / size, colour(rgb[i], rgb[all + i], rgb[2 * all + i]));
+            picture.setRGB(i % width, i / width, colour(rgb[i], rgb[all + i], rgb[2 * all + i]));
         }
         return picture;
     }
@@ -104,8 +105,8 @@ final class Print {
             </rdf:RDF></x:xmpmeta>
             <?xpacket end="r"?>""";
 
-    /** What a picture says about itself: its words, its seed and its width. */
-    record Made(String words, long seed, int size) {
+    /** What a picture says about itself: its words, its seed and its shape. */
+    record Made(String words, long seed, Frame frame) {
     }
 
     /** Reads what {@link #write} has written, without the pixels. */
@@ -125,7 +126,7 @@ final class Print {
                     }
                 }
             }
-            return new Made(words, seed, reader.getWidth(0));
+            return new Made(words, seed, new Frame(reader.getHeight(0) / Frame.PATCH, reader.getWidth(0) / Frame.PATCH));
         } finally {
             reader.dispose();
         }

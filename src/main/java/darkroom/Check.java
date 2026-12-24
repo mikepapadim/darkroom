@@ -7,12 +7,13 @@ import java.nio.file.Path;
 
 import ai.beestream.jitnn.Tensor;
 
-/** Compares each network with the numbers that check/ref/ref.py wrote. Arguments: text, look, paint, develop. */
+/** Compares each network with the numbers that check/ref/ref.py wrote. Arguments: text, look, change, wide, paint, develop. */
 final class Check {
 
     private static final Path FOLDER = Path.of(System.getProperty("check", "check"));
     private static final Path NUMBERS = FOLDER.resolve("ref/num");
     private static final int SIDE = 16;
+    private static final Frame SQUARE = new Frame(SIDE, SIDE);
     private static Painter kept;
 
     public static void main(String[] args) throws Exception {
@@ -32,14 +33,26 @@ final class Check {
                 }
                 case "look" -> {
                     float level = Painter.levels(4, SIDE * SIDE)[0];
-                    float[] mine = painter().look(noise(), prompt(), level, SIDE, SIDE).toFloatArray();
+                    float[] mine = painter().look(noise(), SQUARE, prompt(), level).toFloatArray();
                     compare("first look", mine, numbers("look.bin"), 0, mine.length);
                 }
                 case "change" -> { // the first look with an earlier picture beside the noise
                     float level = Painter.levels(4, SIDE * SIDE)[0];
                     Tensor earlier = Tensor.of(numbers("clean.bin"), 1, SIDE * SIDE, 128);
-                    float[] mine = painter().look(noise(), earlier, prompt(), level, SIDE, SIDE).toFloatArray();
+                    float[] mine = painter().look(noise(), SQUARE, earlier, SQUARE, prompt(), level).toFloatArray();
                     compare("first look, with an earlier picture", mine, numbers("change.bin"), 0, mine.length);
+                }
+                case "wide" -> { // shapes that are not square, and an earlier picture of another size
+                    var frame = Frame.of(256, "wide");
+                    var before = new Frame(8, 14);
+                    float[] noise = java.util.Arrays.copyOf(numbers("noise.bin"), frame.patches() * 128);
+                    float[] clean = numbers("clean.bin");
+                    Tensor earlier = Tensor.of(java.util.Arrays.copyOf(clean, before.patches() * 128), 1, before.patches(), 128);
+                    float[] mine = painter().look(Tensor.of(noise, 1, frame.patches(), 128), frame, earlier, before, prompt(), Painter.levels(4, SIDE * SIDE)[0]).toFloatArray();
+                    compare("first look, wide", mine, numbers("wide.bin"), 0, mine.length);
+                    ai.beestream.jitnn.JitnnRuntime.reset();
+                    float[] pixels = new Developer(Files.DEVELOPER.path()).develop(java.util.Arrays.copyOf(clean, frame.patches() * 128), frame.rows(), frame.cols());
+                    compare("pixels, wide", pixels, numbers("widepixels.bin"), 0, pixels.length);
                 }
                 case "paint" -> {
                     float[] levels = Painter.levels(4, SIDE * SIDE);
@@ -48,7 +61,7 @@ final class Check {
                     float[] x = numbers("noise.bin");
                     for (int step = 0; step < 4; step++) {
                         long began = System.nanoTime();
-                        float[] way = painter.look(Tensor.of(x, 1, SIDE * SIDE, 128), prompt(), levels[step], SIDE, SIDE).toFloatArray();
+                        float[] way = painter.look(Tensor.of(x, 1, SIDE * SIDE, 128), SQUARE, prompt(), levels[step]).toFloatArray();
                         for (int i = 0; i < x.length; i++) {
                             x[i] += (levels[step + 1] - levels[step]) * way[i];
                         }
@@ -67,7 +80,9 @@ final class Check {
                     for (int step = 0; step < Integer.getInteger("steps", 3); step++) {
                         ai.beestream.jitnn.JitnnRuntime.kernelBreakdown();
                         long began = System.nanoTime();
-                        painter.look(Tensor.of(x, 1, side * side, Painter.CHANNELS), Boolean.getBoolean("change") ? Tensor.of(x, 1, side * side, Painter.CHANNELS) : null, prompt(), 0.7f, side, side).toFloatArray();
+                        var frame = new Frame(side, side);
+                        boolean change = Boolean.getBoolean("change");
+                        painter.look(Tensor.of(x, 1, side * side, Painter.CHANNELS), frame, change ? Tensor.of(x, 1, side * side, Painter.CHANNELS) : null, change ? frame : null, prompt(), 0.7f).toFloatArray();
                         System.out.printf("step %d: %.0f ms%n", step + 1, (System.nanoTime() - began) / 1e6);
                     }
                     ai.beestream.jitnn.JitnnRuntime.kernelBreakdown().entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1])).limit(16)

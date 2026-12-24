@@ -17,6 +17,7 @@
 //DEPS com.qxotic:jam-native:0.4.1
 //SOURCES src/main/java/darkroom/Developer.java
 //SOURCES src/main/java/darkroom/Files.java
+//SOURCES src/main/java/darkroom/Frame.java
 //SOURCES src/main/java/darkroom/Kernels.java
 //SOURCES src/main/java/darkroom/Monitor.java
 //SOURCES src/main/java/darkroom/Painter.java

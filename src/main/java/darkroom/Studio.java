@@ -58,15 +58,16 @@ public class Studio {
     }
 
     /**
+     * @param shape  wide, tall or square, as in {@link Frame}
      * @param from   an earlier picture to change
      * @param larger whether to print that picture again at 1024 x 1024, with its own words
      * @param count  how many drafts to make, with seeds that follow each other
      */
-    public record Order(String prompt, Integer size, Long seed, String from, Boolean larger, Integer count) {
+    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count) {
     }
 
     /** What the thread of the GPU does for an order. */
-    private record Job(String prompt, float[] earlier, String from, boolean larger, int side, long seed, int count) {
+    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -122,9 +123,15 @@ public class Studio {
         boolean larger = Boolean.TRUE.equals(order.larger());
         String words = order.prompt() == null ? "" : order.prompt().strip();
         int size = Math.clamp(order.size() == null ? 1024 : order.size(), 256, 1024) / 256 * 256;
+        Frame frame = Frame.of(size, order.shape());
+        Frame before = null;
         float[] earlier;
         try {
             earlier = order.from() == null ? null : patches(order.from());
+            if (earlier != null) {
+                before = Print.made(GALLERY.resolve(order.from())).frame();
+                frame = larger ? before.large() : before;
+            }
             if (larger && earlier != null && words.isEmpty()) {
                 words = java.nio.file.Files.readString(wordsOf(order.from()));
             }
@@ -132,12 +139,9 @@ public class Studio {
             return Multi.createFrom().item(problem("This picture cannot be changed: Darkroom no longer has its patches."));
         }
         String prompt = words;
-        if (earlier != null && !larger) {
-            size = (int) Math.sqrt(earlier.length / Painter.CHANNELS) * 16;
-        }
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
-        var job = new Job(prompt, earlier, order.from(), larger, (larger ? 1024 : size) / 16, seed, earlier == null ? count : 1);
+        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1);
         if (!status.ready()) {
             return Multi.createFrom().item(problem("The networks are not here yet."));
         }
@@ -206,14 +210,14 @@ public class Studio {
      * @param from  the picture before this one, if this is a change or a larger print of it
      * @param there whether that picture is still in the gallery
      */
-    public record Story(String words, long seed, int size, String from, boolean there) {
+    public record Story(String words, long seed, int width, int height, String from, boolean there) {
 
         private static final Pattern FROM = Pattern.compile("(.*) \\(a (?:change|larger print) of ([0-9a-z-]+\\.png)\\)", Pattern.DOTALL);
 
         static Story of(Print.Made made) {
             var from = FROM.matcher(made.words());
-            return from.matches() ? new Story(from.group(1), made.seed(), made.size(), from.group(2), java.nio.file.Files.exists(GALLERY.resolve(from.group(2))))
-                    : new Story(made.words(), made.seed(), made.size(), null, false);
+            return from.matches() ? new Story(from.group(1), made.seed(), made.frame().width(), made.frame().height(), from.group(2), java.nio.file.Files.exists(GALLERY.resolve(from.group(2))))
+                    : new Story(made.words(), made.seed(), made.frame().width(), made.frame().height(), null, false);
         }
     }
 
@@ -240,7 +244,7 @@ public class Studio {
 
         static Picture of(String name) {
             boolean changeable = named(name) && java.nio.file.Files.exists(patchesOf(name));
-            return new Picture(name, changeable, changeable && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < 64 * 64 * Painter.CHANNELS * 4L);
+            return new Picture(name, changeable, changeable && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < Frame.of(1024, "wide").patches() * Painter.CHANNELS * 4L);
         }
     }
 
@@ -268,7 +272,7 @@ public class Studio {
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
     private void room(Job job, Consumer<News> tell) {
-        double needed = (job.side() <= 32 ? 4.0 : job.earlier() != null ? 6.2 : 5.6) * (1 << 30);
+        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null ? 6.2 : 5.6) * (1 << 30);
         for (int i = 0; i < 60 && monitor.free() < needed; i++) {
             if (i == 0) {
                 tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, job.seed(), null));
@@ -352,7 +356,7 @@ public class Studio {
             long seed = job.seed() + draft;
             began = System.nanoTime();
             tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null, draft));
-            BufferedImage image = Print.image(developer.develop(painted[draft], job.side(), job.side()), job.side() * 16);
+            BufferedImage image = Print.image(developer.develop(painted[draft], job.frame().rows(), job.frame().cols()), job.frame());
             JitnnRuntime.reset();
             String name = System.currentTimeMillis() + "-" + seed + ".png";
             String from = job.from() == null ? "" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
@@ -363,7 +367,7 @@ public class Studio {
             monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
             tell.accept(new News(draft == job.count() - 1 ? "Done" : "Developed", STEPS, since(start), null, name, seed, null, draft));
         }
-        LOG.infof("%d of %d x %d in %.1f s", job.count(), job.side() * 16, job.side() * 16, since(start));
+        LOG.infof("%d of %d x %d in %.1f s", job.count(), job.frame().width(), job.frame().height(), since(start));
     }
 
     /** What the network has in mind after reading the words. */
@@ -388,8 +392,8 @@ public class Studio {
 
     /** From noise to the patches of a clean picture. */
     private float[] paint(Job job, int draft, Tensor words, Tensor before, long start, Consumer<News> tell) throws IOException {
-        int side = job.side();
-        int patches = side * side;
+        Frame frame = job.frame();
+        int patches = frame.patches();
         long seed = job.seed() + draft;
         var preview = new Preview();
         var random = new Random(seed);
@@ -399,13 +403,13 @@ public class Studio {
         }
         float[] levels = Painter.levels(STEPS, patches);
         for (int step = 0; step < STEPS; step++) {
-            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), before, words, levels[step], side, side).toFloatArray();
+            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), frame, before, job.before(), words, levels[step]).toFloatArray();
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];
                 x[i] += (levels[step + 1] - levels[step]) * way[i];
             }
-            tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(guess, side, side)), null, seed, null, draft));
+            tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(guess, frame.rows(), frame.cols())), null, seed, null, draft));
         }
         return x;
     }

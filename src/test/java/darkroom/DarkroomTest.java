@@ -39,19 +39,31 @@ class DarkroomTest {
     @Test
     void fileSaysWhereItComesFrom(@TempDir Path folder) throws Exception {
         Path file = folder.resolve("a.png");
-        Print.write(new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), file, "A fox, naïve", 7);
+        Print.write(new BufferedImage(336, 192, BufferedImage.TYPE_INT_RGB), file, "A fox, naïve", 7);
         String bytes = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
         assertTrue(bytes.contains("AI-generated image") && bytes.contains("A fox, naïve"));
         assertTrue(bytes.contains("digitalsourcetype/trainedAlgorithmicMedia"));
-        assertEquals(8, ImageIO.read(file.toFile()).getWidth());
-        assertEquals(new Print.Made("A fox, naïve", 7, 8), Print.made(file));
+        assertEquals(336, ImageIO.read(file.toFile()).getWidth());
+        assertEquals(new Print.Made("A fox, naïve", 7, Frame.of(256, "wide")), Print.made(file));
+    }
+
+    @Test
+    void shapesGrowWithoutChanging() {
+        assertEquals(1344, Frame.of(1024, "wide").width());
+        assertEquals(768, Frame.of(1024, "wide").height());
+        for (String shape : new String[] {"wide", "tall", "square"}) {
+            assertEquals(Frame.of(1024, shape), Frame.of(512, shape).large());
+            assertTrue(Frame.of(1024, shape).patches() <= 64 * 64);
+        }
+        assertEquals(new Frame(64, 64), Frame.of(1024, null));
     }
 
     @Test
     void knowsThePictureBefore() {
-        assertEquals(new Studio.Story("A fox (red)", 7, 512, null, false), Studio.Story.of(new Print.Made("A fox (red)", 7, 512)));
-        assertEquals(new Studio.Story("Make it\nwinter", 7, 512, "1-4.png", false), Studio.Story.of(new Print.Made("Make it\nwinter (a change of 1-4.png)", 7, 512)));
-        assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (a larger print of 1-4.png)", 7, 1024)).from());
+        var small = new Frame(32, 32);
+        assertEquals(new Studio.Story("A fox (red)", 7, 512, 512, null, false), Studio.Story.of(new Print.Made("A fox (red)", 7, small)));
+        assertEquals(new Studio.Story("Make it\nwinter", 7, 512, 512, "1-4.png", false), Studio.Story.of(new Print.Made("Make it\nwinter (a change of 1-4.png)", 7, small)));
+        assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (a larger print of 1-4.png)", 7, small)).from());
     }
 
     @Test

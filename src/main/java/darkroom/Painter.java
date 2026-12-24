@@ -3,7 +3,9 @@ package darkroom;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import ai.beestream.jitnn.Autocast;
@@ -61,20 +63,19 @@ final class Painter {
         return levels;
     }
 
-    Tensor look(Tensor picture, Tensor prompt, float level, int rows, int cols) {
-        return look(picture, null, prompt, level, rows, cols);
+    Tensor look(Tensor picture, Frame frame, Tensor prompt, float level) {
+        return look(picture, frame, null, null, prompt, level);
     }
 
     /**
-     * One look at the picture [1, rows * cols, 128]; the result has the same shape. With an earlier picture, a square of any size, the prompt
+     * One look at the picture [1, rows * cols, 128]; the result has the same shape. With an earlier picture, of any shape and size, the prompt
      * says what to change in it: the painter sees its patches too, as if from another time.
      */
-    Tensor look(Tensor noisy, Tensor earlier, Tensor prompt, float level, int rows, int cols) {
-        int wanted = rows * cols;
-        int side = earlier == null ? 0 : (int) Math.sqrt(earlier.dim(1));
-        int patches = wanted + side * side;
+    Tensor look(Tensor noisy, Frame frame, Tensor earlier, Frame before, Tensor prompt, float level) {
+        int wanted = frame.patches();
+        int patches = wanted + (before == null ? 0 : before.patches());
         Tensor picture = earlier == null ? noisy : Tensor.cat(1, noisy, earlier);
-        Tensor[] turn = turns(rows, cols, side);
+        Tensor[] turn = turns(frame, before);
         return Grad.inference(() -> {
             Tensor time = dense(dense(clock(level), "time_in.in_layer").silu(), "time_in.out_layer").silu();
             Tensor[] forPicture = dense(time, "double_stream_modulation_img.lin").reshape(1, 1, 6 * WIDTH).chunk(6, 2);
@@ -170,19 +171,19 @@ final class Painter {
         return Tensor.cat(4, a.mul(turn[0]).sub(b.mul(turn[1])), a.mul(turn[1]).add(b.mul(turn[0]))).reshape(1, words, HEADS, HEAD);
     }
 
-    private final Map<Long, Tensor[]> turns = new HashMap<>();
+    private final Map<List<Frame>, Tensor[]> turns = new HashMap<>();
 
     /** Cosine and sine for each word and patch: 16 angles each for time (10 for the earlier picture), row, column and place in the text. */
-    private Tensor[] turns(int rows, int cols, int side) {
-        return turns.computeIfAbsent((long) rows << 32 | cols << 16 | side, _ -> {
-            int one = rows * cols;
-            int words = TEXT + one + side * side;
+    private Tensor[] turns(Frame frame, Frame before) {
+        return turns.computeIfAbsent(Arrays.asList(frame, before), _ -> {
+            int one = frame.patches();
+            int words = TEXT + one + (before == null ? 0 : before.patches());
             float[] cos = new float[words * 64];
             float[] sin = new float[words * 64];
             for (int w = 0; w < words; w++) {
                 boolean earlier = w >= TEXT + one;
                 int patch = earlier ? w - TEXT - one : w - TEXT;
-                int across = earlier ? side : cols;
+                int across = (earlier ? before : frame).cols();
                 int[] place = {earlier ? 10 : 0, patch < 0 ? 0 : patch / across, patch < 0 ? 0 : patch % across, patch < 0 ? w : 0};
                 for (int i = 0; i < 64; i++) {
                     double angle = place[i / 16] * Math.pow(2000, -(i % 16) / 16.0);

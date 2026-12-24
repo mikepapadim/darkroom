@@ -22,20 +22,20 @@
     textarea { display: block; width: 100%; height: 190px; resize: vertical; background: none; padding: 12px 12px 4px; font-size: 16px; line-height: 1.5; } textarea:focus-visible { outline: 0; }
     #help { display: flex; align-items: center; gap: 6px; padding: 6px; flex-wrap: wrap; } #help button { padding: 8px 13px; font-weight: 600; font-size: 14px; } #help button:hover:enabled, #ideas button:hover, .sizes label:hover { background: #36272290; }
     #help a { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); margin-left: auto; padding-right: 4px; } #help img { border-radius: 6px; }
-    .row { display: flex; gap: 10px; } .sizes { flex: 1; display: flex; margin: 0; padding: 4px; border: 0; border-radius: 14px; background: var(--panel); }
+    .row { display: flex; gap: 10px; } #shape i { display: inline-block; vertical-align: -1px; margin-right: 7px; width: 12px; height: 12px; border: 2px solid; border-radius: 3px; } #shape .w { width: 17px; height: 10px; } #shape .t { width: 9px; height: 15px; vertical-align: -3px; } .sizes { flex: 1; display: flex; margin: 0; padding: 4px; border: 0; border-radius: 14px; background: var(--panel); }
     .sizes label { flex: 1; text-align: center; padding: 9px 0; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--dim); } .sizes input { position: absolute; opacity: 0; }
     .sizes label:has(:checked) { background: var(--raised); color: var(--text); } .sizes label:has(:focus-visible) { outline: 2px solid var(--red); }
     #seed { width: 108px; background: var(--panel); padding: 0 14px; border-radius: 14px; } ::placeholder { color: #8f7f79; }
     #go { background: var(--red); color: #1b0502; font-weight: 800; font-size: 17px; padding: 16px; border-radius: 16px; transition: background .2s; } #go:hover:enabled { background: #ff6a52; }
     #ideas { display: flex; flex-wrap: wrap; gap: 7px; } #ideas button { background: var(--panel); font-size: 14px; padding: 8px 13px; border-radius: 99px; color: #dccfca; }
     #stage { grid-area: stage; display: flex; flex-direction: column; gap: 14px; align-items: center; }
-    #paper { position: relative; width: min(100%, calc(100dvh - 326px)); min-width: min(100%, 340px); aspect-ratio: 1; }
+    #paper { position: relative; width: min(100%, calc((100dvh - 326px) * var(--shape, 1))); min-width: min(100%, 340px * var(--shape, 1)); aspect-ratio: var(--shape, 1); }
     #print { position: absolute; inset: 0; border-radius: 20px; overflow: hidden; background: var(--panel); } #paper img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .9s; } #paper #print img.on { opacity: 1; }
     #paper #glow { filter: blur(70px) saturate(1.3); transform: scale(1.06); } #paper #glow.on { opacity: .42; } .working #paper #glow { opacity: 0; }
     #print::before { content: "Your picture develops here"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 17px; } .working #print::before { content: ""; }
     #print::after { content: ""; position: absolute; inset: 0; background: #ff2a10; mix-blend-mode: multiply; opacity: 0; transition: opacity .9s; pointer-events: none; } #paper.wet #print::after { opacity: .55; }
     #print:fullscreen { border-radius: 0; background: #000; } #print:fullscreen img { object-fit: contain; }
-    #steps { display: flex; gap: 5px; width: min(100%, calc(100dvh - 326px)); min-width: min(100%, 340px); visibility: hidden; } .working #steps { visibility: visible; } #steps i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff2e; } #steps i.done { background: var(--red); } #steps i.now { background: var(--red); animation: breathe 1.1s ease-in-out infinite alternate; }
+    #steps { display: flex; gap: 5px; width: min(100%, calc((100dvh - 326px) * var(--shape, 1))); min-width: min(100%, 340px * var(--shape, 1)); visibility: hidden; } .working #steps { visibility: visible; } #steps i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff2e; } #steps i.done { background: var(--red); } #steps i.now { background: var(--red); animation: breathe 1.1s ease-in-out infinite alternate; }
     @keyframes breathe { from { opacity: .3; } }
     #status { min-height: 38px; display: flex; gap: 14px; align-items: center; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; } #status .main { background: var(--red) !important; color: #1b0502; font-weight: 800 !important; } #status a, #status button { background: var(--raised); padding: 8px 16px; border-radius: 99px; font-size: 14px; font-weight: 600; } #status a:hover, #status button:hover { background: #3a2a25; }
     #story { display: flex; gap: 10px; align-items: center; justify-content: center; width: min(100%, 620px); min-height: 20px; margin: -6px 0; font-size: 14px; color: var(--dim); } #story span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #story button { flex: none; background: none; padding: 0; border-radius: 4px; color: #ffb39f; font-weight: 600; } #story button:hover { color: #fff; } .working #story { visibility: hidden; }
@@ -72,8 +72,9 @@
             <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
             <div id="help"><button id="describe">Describe it for me</button><button id="undo" hidden>Back to my words</button><a href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener" title="Written on the CPU by jinfer, from Quixotic AI"><img src="jinfer.png" alt="" width="24" height="24">jinfer</a></div>
         </div>
+        <fieldset class="sizes" id="size" style="flex: none" aria-label="Size of the picture"><label><input type="radio" name="size" value="512">512</label><label><input type="radio" name="size" value="768">768</label><label><input type="radio" name="size" value="1024" checked>1024</label><label title="Four small pictures to choose from; print the best one large"><input type="radio" name="size" value="4">4 drafts</label></fieldset>
         <div class="row">
-            <fieldset class="sizes" id="size" aria-label="Size of the picture"><label><input type="radio" name="size" value="512">512</label><label><input type="radio" name="size" value="768">768</label><label><input type="radio" name="size" value="1024" checked>1024</label><label title="Four small pictures to choose from; print the best one large"><input type="radio" name="size" value="4">4 drafts</label></fieldset>
+            <fieldset class="sizes" id="shape" aria-label="Shape of the picture"><label><input type="radio" name="shape" value="square" checked><i></i>Square</label><label><input type="radio" name="shape" value="wide"><i class="w"></i>Wide</label><label><input type="radio" name="shape" value="tall"><i class="t"></i>Tall</label></fieldset>
             <input id="seed" inputmode="numeric" placeholder="Any seed" aria-label="Seed: the same number gives the same picture" title="The same seed and words give the same picture">
         </div>
         <button id="go" title="Ctrl + Enter">Make the picture</button>
@@ -122,9 +123,12 @@
     for (const [name, text] of Object.entries(ideas)) {
         $('ideas').append(Object.assign(document.createElement('button'), {textContent: name, onclick: () => { if ($('prompt').readOnly) return; $('prompt').value = text; $('undo').hidden = true; $('prompt').focus(); }}));
     }
+    function shape(ratio) { $('stage').style.setProperty('--shape', ratio); }
+    const chosen = name => document.querySelector(`[name=${name}]:checked`).value;
     function show(img, src, wet) {
         $('paper').classList.toggle('wet', wet);
         for (const other of [$('rough'), $('sharp')]) other.classList.toggle('on', other === img);
+        img.onload = () => shape(img.naturalWidth / img.naturalHeight);
         img.src = src;
         if (!wet) { $('glow').src = src; $('glow').classList.add('on'); }
     }
@@ -149,7 +153,7 @@
         const b = $('sheet').children[i], img = b.firstChild || b.appendChild(new Image());
         img.alt = ''; img.src = src; b.classList.toggle('wet', wet);
     }
-    function choose() { pair(null); tell(null); changeable(null); $('sheet').hidden = false; for (const b of $('sheet').children) b.disabled = false; $('status').textContent = 'Choose a draft.'; }
+    function choose() { const one = $('sheet').querySelector('img'); shape(one.naturalWidth / one.naturalHeight); pair(null); tell(null); changeable(null); $('sheet').hidden = false; for (const b of $('sheet').children) b.disabled = false; $('status').textContent = 'Choose a draft.'; }
     function open(name, can, small) {
         const url = 'api/picture/' + name; pair(null); show($('sharp'), url, false); saved(url, name, '', small); changeable(can ? name : null);
     }
@@ -170,7 +174,7 @@
         telling = name; $('story').replaceChildren();
         const answer = name && await fetch('api/story/' + name).catch(() => null);
         if (!answer?.ok || telling !== name) return;
-        const {words, seed, size, from, there} = await answer.json();
+        const {words, seed, width, height, from, there} = await answer.json();
         if (telling !== name || !words) return;
         const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick: () => { if (!$('go').disabled && !$('prompt').readOnly) onclick(); }});
         $('story').append(Object.assign(document.createElement('span'), {textContent: words, title: words}));
@@ -182,6 +186,8 @@
             const now = $('prompt').value;
             if (now !== words) { mine = now; $('undo').hidden = !now.trim(); }
             $('prompt').value = words; $('seed').value = seed;
+            const size = width === height ? width : Math.min(width, height) / 3 * 4;
+            document.querySelector(`[name=shape][value=${width > height ? 'wide' : width < height ? 'tall' : 'square'}]`).checked = true;
             const choice = document.querySelector(`[name=size][value="${size}"]`); if (choice) { choice.checked = true; $('size').onchange(); }
             $('prompt').focus();
         }));
@@ -238,14 +244,14 @@
     }
     $('go').onclick = () => {
         const size = +document.querySelector('[name=size]:checked').value;
-        make({prompt: $('prompt').value, ...(size === 4 ? {size: 512, count: 4} : {size})});
+        make({prompt: $('prompt').value, shape: chosen('shape'), ...(size === 4 ? {size: 512, count: 4} : {size})});
     };
     $('size').onchange = () => $('go').textContent = document.querySelector('[name=size]:checked').value === '4' ? 'Make four drafts' : 'Make the picture';
     $('change').onsubmit = e => { e.preventDefault(); if (!$('go').disabled && $('how').value.trim()) make({prompt: $('how').value, from: current}); };
     async function make(order) {
         const began = performance.now(); let now = 'Starting';
         $('go').disabled = $('describe').disabled = true;
-        const earlier = order.from && 'api/picture/' + order.from; pair(null); tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
+        const earlier = order.from && 'api/picture/' + order.from; pair(null); tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
         if (!earlier) for (const img of [$('rough'), $('sharp')]) img.classList.remove('on'); // a change starts from the picture you see
         rest('s-read', 's-paint', 's-develop'); $('paper').classList.remove('wet'); document.body.classList.add('working'); progress(-1);
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
