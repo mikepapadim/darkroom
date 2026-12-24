@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
+import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
@@ -74,7 +75,7 @@ final class Painter {
                 String at = "double_blocks." + i + ".";
                 Tensor[] a = questions(moved(x, forPicture[0], forPicture[1]), at + "img_attn.");
                 Tensor[] b = questions(moved(text, forText[0], forText[1]), at + "txt_attn.");
-                Tensor seen = attention(Tensor.cat(2, b[0], a[0]), Tensor.cat(2, b[1], a[1]), Tensor.cat(2, b[2], a[2]), turn);
+                Tensor seen = attention(Tensor.cat(1, b[0], a[0]), Tensor.cat(1, b[1], a[1]), Tensor.cat(1, b[2], a[2]), turn);
                 x = x.add(linear(seen.narrow(1, TEXT, patches), at + "img_attn.proj").mul(forPicture[2]));
                 text = text.add(linear(seen.narrow(1, 0, TEXT), at + "txt_attn.proj").mul(forText[2]));
                 x = x.add(think(moved(x, forPicture[3], forPicture[4]), at + "img_mlp.").mul(forPicture[5]));
@@ -97,11 +98,11 @@ final class Painter {
         return split(linear(x, at + "qkv"), at + "norm.");
     }
 
-    /** Query, key and value [1, heads, words, 128]; the first two are normalised. */
+    /** Query, key and value [1, words, heads, 128]; the first two are normalised. */
     private Tensor[] split(Tensor qkv, String norm) {
         Tensor[] parts = qkv.chunk(3, 2);
         for (int i = 0; i < 3; i++) {
-            parts[i] = parts[i].reshape(1, qkv.dim(1), HEADS, HEAD).permute(0, 2, 1, 3);
+            parts[i] = parts[i].reshape(1, qkv.dim(1), HEADS, HEAD);
         }
         parts[0] = F.rmsNorm(parts[0], weights.get(norm + "query_norm.scale"), 1e-6f);
         parts[1] = F.rmsNorm(parts[1], weights.get(norm + "key_norm.scale"), 1e-6f);
@@ -109,8 +110,13 @@ final class Painter {
     }
 
     private static Tensor attention(Tensor q, Tensor k, Tensor v, Tensor[] turn) {
-        Tensor seen = F.scaledDotProductAttention(turned(q, turn), turned(k, turn), v, null, false, -1);
-        return seen.permute(0, 2, 1, 3).reshape(1, q.dim(2), WIDTH);
+        Tensor turnedQ = turned(q, turn);
+        Tensor turnedK = turned(k, turn);
+        // in 16 bits, attention runs on the tensor cores: 18 s of a step of 20 s went here
+        try (var _ = Autocast.enableHalf()) {
+            Tensor seen = F.scaledDotProductAttentionBTHD(turnedQ.half(), turnedK.half(), v.half(), null, false, -1);
+            return seen.toFloat().reshape(1, q.dim(1), WIDTH);
+        }
     }
 
     private Tensor think(Tensor x, String at) {
@@ -128,11 +134,11 @@ final class Painter {
 
     /** Neighbouring pairs of numbers are turned by an angle that depends on where the patch is. */
     private static Tensor turned(Tensor x, Tensor[] turn) {
-        int words = x.dim(2);
-        Tensor[] pair = x.reshape(1, HEADS, words, HEAD / 2, 2).chunk(2, 4);
+        int words = x.dim(1);
+        Tensor[] pair = x.reshape(1, words, HEADS, HEAD / 2, 2).chunk(2, 4);
         Tensor a = pair[0];
         Tensor b = pair[1];
-        return Tensor.cat(4, a.mul(turn[0]).sub(b.mul(turn[1])), a.mul(turn[1]).add(b.mul(turn[0]))).reshape(1, HEADS, words, HEAD);
+        return Tensor.cat(4, a.mul(turn[0]).sub(b.mul(turn[1])), a.mul(turn[1]).add(b.mul(turn[0]))).reshape(1, words, HEADS, HEAD);
     }
 
     private final Map<Long, Tensor[]> turns = new HashMap<>();
@@ -152,7 +158,7 @@ final class Painter {
                     sin[w * 64 + i] = (float) Math.sin(angle);
                 }
             }
-            return new Tensor[] {Tensor.persistent(Tensor.of(cos, 1, 1, words, 64, 1)), Tensor.persistent(Tensor.of(sin, 1, 1, words, 64, 1))};
+            return new Tensor[] {Tensor.persistent(Tensor.of(cos, 1, words, 1, 64, 1)), Tensor.persistent(Tensor.of(sin, 1, words, 1, 64, 1))};
         });
     }
 

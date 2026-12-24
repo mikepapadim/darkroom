@@ -46,6 +46,11 @@ final class Print {
                 x[i] += (levels[step + 1] - levels[step]) * way[i];
             }
             start = lap("step " + (step + 1), start);
+            if (Boolean.getBoolean("jitnn.profile") && step == 1) {
+                JitnnRuntime.kernelBreakdown().entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0])).limit(16)
+                        .forEach(e -> System.out.println("  " + e.getKey() + " " + java.util.Arrays.toString(e.getValue())));
+                System.exit(0);
+            }
         }
         painter.release();
         JitnnRuntime.reset();
