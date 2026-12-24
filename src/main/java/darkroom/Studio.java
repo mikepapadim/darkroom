@@ -201,6 +201,32 @@ public class Studio {
         }
     }
 
+    /**
+     * @param words what the picture was made from
+     * @param from  the picture before this one, if this is a change or a larger print of it
+     * @param there whether that picture is still in the gallery
+     */
+    public record Story(String words, long seed, int size, String from, boolean there) {
+
+        private static final Pattern FROM = Pattern.compile("(.*) \\(a (?:change|larger print) of ([0-9a-z-]+\\.png)\\)", Pattern.DOTALL);
+
+        static Story of(Print.Made made) {
+            var from = FROM.matcher(made.words());
+            return from.matches() ? new Story(from.group(1), made.seed(), made.size(), from.group(2), java.nio.file.Files.exists(GALLERY.resolve(from.group(2))))
+                    : new Story(made.words(), made.seed(), made.size(), null, false);
+        }
+    }
+
+    @GET
+    @jakarta.ws.rs.Path("story/{name}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Story story(@PathParam("name") String name) throws IOException {
+        if (!named(name) || !java.nio.file.Files.exists(GALLERY.resolve(name))) {
+            throw new NotFoundException();
+        }
+        return Story.of(Print.made(GALLERY.resolve(name)));
+    }
+
     /** A plain list of words; a local tool with a small conscience, not a safety system. */
     static boolean refused(String prompt) {
         return REFUSED.matcher(prompt).find();

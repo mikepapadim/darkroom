@@ -29,15 +29,16 @@
     #go { background: var(--red); color: #1b0502; font-weight: 800; font-size: 17px; padding: 16px; border-radius: 16px; transition: background .2s; } #go:hover:enabled { background: #ff6a52; }
     #ideas { display: flex; flex-wrap: wrap; gap: 7px; } #ideas button { background: var(--panel); font-size: 14px; padding: 8px 13px; border-radius: 99px; color: #dccfca; }
     #stage { grid-area: stage; display: flex; flex-direction: column; gap: 14px; align-items: center; }
-    #paper { position: relative; width: min(100%, calc(100dvh - 292px)); min-width: min(100%, 340px); aspect-ratio: 1; }
+    #paper { position: relative; width: min(100%, calc(100dvh - 326px)); min-width: min(100%, 340px); aspect-ratio: 1; }
     #print { position: absolute; inset: 0; border-radius: 20px; overflow: hidden; background: var(--panel); } #paper img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .9s; } #paper #print img.on { opacity: 1; }
     #paper #glow { filter: blur(70px) saturate(1.3); transform: scale(1.06); } #paper #glow.on { opacity: .42; } .working #paper #glow { opacity: 0; }
     #print::before { content: "Your picture develops here"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 17px; } .working #print::before { content: ""; }
     #print::after { content: ""; position: absolute; inset: 0; background: #ff2a10; mix-blend-mode: multiply; opacity: 0; transition: opacity .9s; pointer-events: none; } #paper.wet #print::after { opacity: .55; }
     #print:fullscreen { border-radius: 0; background: #000; } #print:fullscreen img { object-fit: contain; }
-    #steps { display: flex; gap: 5px; width: min(100%, calc(100dvh - 292px)); min-width: min(100%, 340px); visibility: hidden; } .working #steps { visibility: visible; } #steps i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff2e; } #steps i.done { background: var(--red); } #steps i.now { background: var(--red); animation: breathe 1.1s ease-in-out infinite alternate; }
+    #steps { display: flex; gap: 5px; width: min(100%, calc(100dvh - 326px)); min-width: min(100%, 340px); visibility: hidden; } .working #steps { visibility: visible; } #steps i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff2e; } #steps i.done { background: var(--red); } #steps i.now { background: var(--red); animation: breathe 1.1s ease-in-out infinite alternate; }
     @keyframes breathe { from { opacity: .3; } }
     #status { min-height: 38px; display: flex; gap: 14px; align-items: center; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; } #status .main { background: var(--red) !important; color: #1b0502; font-weight: 800 !important; } #status a, #status button { background: var(--raised); padding: 8px 16px; border-radius: 99px; font-size: 14px; font-weight: 600; } #status a:hover, #status button:hover { background: #3a2a25; }
+    #story { display: flex; gap: 10px; align-items: center; justify-content: center; width: min(100%, 620px); min-height: 20px; margin: -6px 0; font-size: 14px; color: var(--dim); } #story span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #story button { flex: none; background: none; padding: 0; border-radius: 4px; color: #ffb39f; font-weight: 600; } #story button:hover { color: #fff; } .working #story { visibility: hidden; }
     #change { display: flex; gap: 6px; width: min(100%, 620px); background: var(--panel); border-radius: 18px; padding: 6px; } #change[hidden] { display: none; } #change:focus-within { box-shadow: 0 0 0 2px var(--red); }
     #how { flex: 1; background: none; padding: 9px 12px; font-size: 16px; } #how:focus-visible { outline: 0; } #apply { background: var(--red); color: #1b0502; font-weight: 800; padding: 0 18px; border-radius: 13px; white-space: nowrap; }
     /* four drafts on one sheet; each stays red until it is developed */
@@ -82,6 +83,7 @@
         <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""><img id="before" alt=""><input id="slide" type="range" min="0" max="100" value="50" step="0.5" hidden aria-label="Before and after"><div id="sheet" hidden></div></div></div>
         <div id="steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div id="status" role="status"></div>
+        <div id="story"></div>
         <form id="change" hidden>
             <input id="how" aria-label="What to change in this picture" placeholder="Change it: make it winter, at night, a pencil drawing" maxlength="600" autocomplete="off"><button id="apply">Change it</button>
         </form>
@@ -147,7 +149,7 @@
         const b = $('sheet').children[i], img = b.firstChild || b.appendChild(new Image());
         img.alt = ''; img.src = src; b.classList.toggle('wet', wet);
     }
-    function choose() { pair(null); changeable(null); $('sheet').hidden = false; for (const b of $('sheet').children) b.disabled = false; $('status').textContent = 'Choose a draft.'; }
+    function choose() { pair(null); tell(null); changeable(null); $('sheet').hidden = false; for (const b of $('sheet').children) b.disabled = false; $('status').textContent = 'Choose a draft.'; }
     function open(name, can, small) {
         const url = 'api/picture/' + name; pair(null); show($('sharp'), url, false); saved(url, name, '', small); changeable(can ? name : null);
     }
@@ -163,7 +165,30 @@
         }));
         if (!$('sharp').src && !$('go').disabled && $('sheet').hidden) $('wall').firstChild?.click();
     }
+    // the words of a picture, to use them again, and the way back to the picture before it
+    async function tell(name) {
+        telling = name; $('story').replaceChildren();
+        const answer = name && await fetch('api/story/' + name).catch(() => null);
+        if (!answer?.ok || telling !== name) return;
+        const {words, seed, size, from, there} = await answer.json();
+        if (telling !== name || !words) return;
+        const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick: () => { if (!$('go').disabled && !$('prompt').readOnly) onclick(); }});
+        $('story').append(Object.assign(document.createElement('span'), {textContent: words, title: words}));
+        if (there) $('story').append(button('Show the one before', async () => {
+            const known = (await (await fetch('api/pictures')).json()).find(p => p.name === from);
+            open(from, known?.changeable, known?.small);
+        }));
+        if (!from) $('story').append(button('Use again', () => {
+            const now = $('prompt').value;
+            if (now !== words) { mine = now; $('undo').hidden = !now.trim(); }
+            $('prompt').value = words; $('seed').value = seed;
+            const choice = document.querySelector(`[name=size][value="${size}"]`); if (choice) { choice.checked = true; $('size').onchange(); }
+            $('prompt').focus();
+        }));
+    }
+    let telling = null;
     function saved(url, name, text, small) {
+        tell(name);
         little = small;
         const a = Object.assign(document.createElement('a'), {href: url, download: 'darkroom-' + name, textContent: 'Save'});
         const more = [];
@@ -220,7 +245,7 @@
     async function make(order) {
         const began = performance.now(); let now = 'Starting';
         $('go').disabled = $('describe').disabled = true;
-        const earlier = order.from && 'api/picture/' + order.from; pair(null); $('apply').disabled = true; lay(order.count || 0); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
+        const earlier = order.from && 'api/picture/' + order.from; pair(null); tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
         if (!earlier) for (const img of [$('rough'), $('sharp')]) img.classList.remove('on'); // a change starts from the picture you see
         rest('s-read', 's-paint', 's-develop'); $('paper').classList.remove('wet'); document.body.classList.add('working'); progress(-1);
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);

@@ -95,19 +95,56 @@ final class Print {
         return Math.clamp(Math.round((v + 1) * 127.5f), 0, 255);
     }
 
+    /** The mark of the IPTC for pictures made by a trained model, which other programs look for. */
+    private static final String MADE_BY_AI = """
+            <?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+             Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/>
+            </rdf:RDF></x:xmpmeta>
+            <?xpacket end="r"?>""";
+
+    /** What a picture says about itself: its words, its seed and its width. */
+    record Made(String words, long seed, int size) {
+    }
+
+    /** Reads what {@link #write} has written, without the pixels. */
+    static Made made(Path file) throws IOException {
+        var reader = ImageIO.getImageReadersByFormatName("png").next();
+        try (var in = ImageIO.createImageInputStream(file.toFile())) {
+            reader.setInput(in, true);
+            String words = "";
+            long seed = 0;
+            var texts = ((IIOMetadataNode) reader.getImageMetadata(0).getAsTree("javax_imageio_png_1.0")).getElementsByTagName("iTXtEntry");
+            for (int i = 0; i < texts.getLength(); i++) {
+                var text = (IIOMetadataNode) texts.item(i);
+                switch (text.getAttribute("keyword")) {
+                    case "Description" -> words = text.getAttribute("text");
+                    case "Seed" -> seed = Long.parseLong(text.getAttribute("text"));
+                    default -> {
+                    }
+                }
+            }
+            return new Made(words, seed, reader.getWidth(0));
+        } finally {
+            reader.dispose();
+        }
+    }
+
     /** A PNG that says in itself that a computer made it, and from which words. */
     static void write(BufferedImage image, Path file, String prompt, long seed) throws IOException {
         var writer = ImageIO.getImageWritersByFormatName("png").next();
         var data = writer.getDefaultImageMetadata(ImageTypeSpecifier.createFromRenderedImage(image), null);
         var root = new IIOMetadataNode("javax_imageio_png_1.0");
         var texts = new IIOMetadataNode("iTXt");
-        for (String[] pair : new String[][] {{"Software", "Darkroom"}, {"Source", "AI-generated image, FLUX.2 klein 4B"}, {"Description", prompt}, {"Seed", String.valueOf(seed)}}) {
+        for (String[] pair : new String[][] {{"Software", "Darkroom"}, {"Source", "AI-generated image, FLUX.2 klein 4B"}, {"Description", prompt}, {"Seed", String.valueOf(seed)}, {"XML:com.adobe.xmp", MADE_BY_AI}}) {
             var text = new IIOMetadataNode("iTXtEntry");
             text.setAttribute("keyword", pair[0]);
             text.setAttribute("compressionFlag", "FALSE");
             text.setAttribute("compressionMethod", "0");
-            text.setAttribute("languageTag", "en");
-            text.setAttribute("translatedKeyword", pair[0]);
+            boolean xmp = pair[1] == MADE_BY_AI;
+            text.setAttribute("languageTag", xmp ? "" : "en");
+            text.setAttribute("translatedKeyword", xmp ? "" : pair[0]);
             text.setAttribute("text", pair[1]);
             texts.appendChild(text);
         }

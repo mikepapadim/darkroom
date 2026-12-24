@@ -42,7 +42,16 @@ class DarkroomTest {
         Print.write(new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), file, "A fox, naïve", 7);
         String bytes = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
         assertTrue(bytes.contains("AI-generated image") && bytes.contains("A fox, naïve"));
+        assertTrue(bytes.contains("digitalsourcetype/trainedAlgorithmicMedia"));
         assertEquals(8, ImageIO.read(file.toFile()).getWidth());
+        assertEquals(new Print.Made("A fox, naïve", 7, 8), Print.made(file));
+    }
+
+    @Test
+    void knowsThePictureBefore() {
+        assertEquals(new Studio.Story("A fox (red)", 7, 512, null, false), Studio.Story.of(new Print.Made("A fox (red)", 7, 512)));
+        assertEquals(new Studio.Story("Make it\nwinter", 7, 512, "1-4.png", false), Studio.Story.of(new Print.Made("Make it\nwinter (a change of 1-4.png)", 7, 512)));
+        assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (a larger print of 1-4.png)", 7, 1024)).from());
     }
 
     @Test
