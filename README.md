@@ -16,11 +16,22 @@ It is all Java, in one process, on one computer. No Python, no cloud:
 
 - **[jitNN](https://github.com/beestream-ai/jitNN)** runs the three networks of FLUX.2 klein 4B: one reads your words, one paints, one develops the pixels.
 - **[TornadoVM](https://github.com/beehive-lab/TornadoVM)** compiles the Java kernels under it for the GPU, and calls cuBLAS.
+- **[jinfer](https://github.com/qxoticai/qxotic)** runs a language model on the CPU, which turns a short idea into a description.
 - **[Quarkus](https://quarkus.io)** puts it on a page.
 
 ![A library in a tree, a whale of glass, an old fisherman, and a fox in the rain](media/four.jpg)
 
 These four are from Darkroom too.
+
+## Describe it for me
+
+Type a few words, press the button, and a language model (Qwen3.5 4B) writes the description while you watch. It runs in jinfer on the CPU, so the GPU stays
+free for the painter. You can change its words, or go back to yours.
+
+![Left: a man plays a guitar with a cat on his lap. Right: a ginger cat plays a bouzouki by itself](media/describe.jpg)
+
+"A cat playing bouzouki in a taverna", with the same seed. Left: only these words. Right: the description. It does not always help; a short idea that already
+works may only come out different. A description took 5 to 7 s on a Core i9-14900. Ideas in other languages work too; Greek is the one that was tried.
 
 ## Run it
 
@@ -29,7 +40,8 @@ git clone https://github.com/mikepapadim/darkroom && cd darkroom
 jbang darkroom
 ```
 
-Then open http://localhost:8104. The first start downloads 5.3 GB of networks to `~/.cache/darkroom`. TornadoVM comes from Maven Central;
+Then open http://localhost:8104. The first start downloads 5.3 GB of networks to `~/.cache/darkroom`, and the first
+description another 2.7 GB. TornadoVM comes from Maven Central;
 there is no SDK to install. Without JBang: `./run.sh`, with JDK 25.
 
 You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, and about 16 GB of memory. A picture of 1024 x 1024
