@@ -62,12 +62,13 @@ public class Studio {
      * @param from   an earlier picture to change
      * @param larger whether to print that picture again at 1024 x 1024, with its own words
      * @param count  how many drafts to make, with seeds that follow each other
+     * @param id     any text that is new for each order, to stop it by
      */
-    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count) {
+    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String id) {
     }
 
     /** What the thread of the GPU does for an order. */
-    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count) {
+    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, String id) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -141,7 +142,7 @@ public class Studio {
         String prompt = words;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
-        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1);
+        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, order.id());
         if (!status.ready()) {
             return Multi.createFrom().item(problem("The networks are not here yet."));
         }
@@ -158,24 +159,38 @@ public class Studio {
             gpu.execute(() -> {
                 try {
                     if (!emitter.isCancelled()) {
-                        room(job, emitter::emit);
+                        Consumer<News> tell = news -> {
+                            if (job.id() != null && unwanted.contains(job.id())) {
+                                throw new Stopped();
+                            }
+                            emitter.emit(news);
+                        };
+                        room(job, tell);
                         try {
-                            work(job, emitter::emit);
+                            work(job, tell);
+                        } catch (Stopped e) {
+                            throw e;
                         } catch (RuntimeException e) {
                             if (!full(e)) {
                                 throw e;
                             }
                             LOG.warn("The GPU was full; trying once more");
                             forget();
-                            room(job, emitter::emit);
-                            work(job, emitter::emit);
+                            room(job, tell);
+                            work(job, tell);
                         }
                     }
+                } catch (Stopped e) {
+                    JitnnRuntime.reset(); // the networks stay in the memory of the host
+                    emitter.emit(new News("Stopped", 0, 0, null, null, seed, null));
                 } catch (Throwable e) {
                     LOG.error("No picture", e);
                     forget();
                     emitter.emit(problem(full(e) ? "The GPU has too little free memory. Close other programs that use it, or choose a smaller size." : "That did not work: " + e.getMessage()));
                 } finally {
+                    if (job.id() != null) {
+                        unwanted.remove(job.id());
+                    }
                     waiting.decrementAndGet();
                     emitter.complete();
                 }
@@ -255,6 +270,22 @@ public class Studio {
     private PromptReader reader;
     private Painter painter;
     private Developer developer;
+
+    /** The orders that the page no longer wants. Their work ends at the next thing it has to tell. */
+    private final java.util.Set<String> unwanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static final class Stopped extends RuntimeException {
+
+        Stopped() {
+            super(null, null, false, false);
+        }
+    }
+
+    @POST
+    @jakarta.ws.rs.Path("stop/{id}")
+    public void stop(@PathParam("id") String id) {
+        unwanted.add(id);
+    }
 
     /** After a failure, everything starts afresh. */
     private void forget() {
@@ -339,12 +370,15 @@ public class Studio {
         Tensor words = Tensor.persistent(Tensor.of(read, 1, PromptReader.LENGTH, read.length / PromptReader.LENGTH));
         Tensor before = job.earlier() == null ? null : Tensor.persistent(Tensor.of(job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
         var painted = new float[job.count()][];
-        for (int draft = 0; draft < job.count(); draft++) {
-            painted[draft] = paint(job, draft, words, before, start, tell);
-        }
-        words.release();
-        if (before != null) {
-            before.release();
+        try {
+            for (int draft = 0; draft < job.count(); draft++) {
+                painted[draft] = paint(job, draft, words, before, start, tell);
+            }
+        } finally {
+            words.release();
+            if (before != null) {
+                before.release();
+            }
         }
         JitnnRuntime.reset();
         monitor.took("paint", "jitNN", "GPU", System.nanoTime() - began);
