@@ -3,17 +3,17 @@
 Describe a photograph, and watch it develop: rough and red after a few seconds, sharp and in colour at the end. 1024 x 1024 pixels, painted by Java
 on your own GPU.
 
-![The prompt is typed, the tornado appears in red darkroom light, and then sharp and in colour. Above it, the page shows which library works on the CPU or the GPU](media/java-tornado.gif)
+![The prompt is typed, the tornado appears in red darkroom light, and then sharp and in colour. Beside it, the page shows which library works on the CPU or the GPU, and live numbers from Quarkus](media/java-tornado.gif)
 
-[The video](media/java-tornado.mp4), and [another one](media/darkroom.mp4) with a library in a tree and an old fisherman. Painting is shown 6 and 8 times
-faster than it was on an RTX 3070, where this picture took 41 s.
+[The video](media/java-tornado.mp4), at twice the speed: this picture took 18.5 s on an RTX 3070. [An older one](media/darkroom.mp4) has a library in a
+tree and an old fisherman, on the first version of the page.
 
 Four neural networks run in one Java process: three on the GPU, and one on the CPU. No Python, no cloud:
 
 - **[jitNN](https://github.com/beestream-ai/jitNN)** runs the three networks of FLUX.2 klein 4B: one reads your words, one paints, one develops the pixels.
 - **[TornadoVM](https://github.com/beehive-lab/TornadoVM)** compiles the Java kernels under it for the GPU, and calls cuBLAS.
 - **[jinfer](https://github.com/qxoticai/qxotic)** runs a language model on the CPU, which turns a short idea into a description.
-- **[Quarkus](https://quarkus.io)** puts it on a page.
+- **[Quarkus](https://quarkus.io)** puts it on a page, with a live monitor of the GPU, the CPU and Java.
 
 ![A library in a tree, a whale of glass, an old fisherman, and a fox in the rain](media/four.jpg)
 
@@ -42,7 +42,7 @@ description another 2.7 GB. TornadoVM comes from Maven Central;
 there is no SDK to install. Without JBang: clone this repository and use `./run.sh`, with JDK 25.
 
 You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held 19 GB after several pictures here. A picture of 1024 x 1024
-takes up to 7 GB of the GPU, so close what else uses it. Smaller pictures need less. This has only been run on an RTX 3070 so far. There is no Mac version yet.
+takes up to 7 GB of the GPU, so close what else uses it; Darkroom waits up to a minute for room. Smaller pictures need less. This has only been run on an RTX 3070 so far. There is no Mac version yet.
 
 The page has a monitor with the load, memory and power of the GPU, the load of the CPU, and the memory of Java. Its numbers come from
 [Quarkus](https://quarkus.io/guides/telemetry-micrometer) at `/q/metrics`, in the Prometheus format, with the time of each step as `darkroom_step_seconds`.
@@ -80,20 +80,27 @@ The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](che
 | On an RTX 3070 | Cosine | Relative error |
 |---|---:|---:|
 | Words, after 27 layers | 1.000000 | 0.00000 |
-| Patches, after all four steps | 0.999982 | 0.00599 |
+| Patches, after all four steps | 0.999873 | 0.01596 |
 | Pixels | 1.000000 | 0.00041 |
+
+The painter multiplies in BF16, the type the model was published in, and the library in FP32. With `-Dproducts=F32`, the patches are at 0.999982 and 0.00599.
 
 ## How fast?
 
 | 1024 x 1024 on an RTX 3070 | |
 |---|---:|
-| Whole picture, two in a row | 28.9 and 25.9 s |
-| One step of the painter, warm | 3.8 s |
-| Reading, painting and developing, for the second | 3.8 + 18.4 + 3.7 s |
+| Whole picture, three in a row | 21.1, 18.4 and 18.2 s |
+| One step of the painter, warm | 1.8 s |
+| Reading, painting and developing, for the third | 3.7 + 10.9 + 3.6 s |
 
-Attention runs in 16 bits on the tensor cores; in 32 bits, a step took 20 s. The first version of the decoder sent every strip from Java to the GPU and
-back, and took 20 s for this size. The new one differs from it by at most 1 of 255 in any colour of a test picture. Next is the painter, which unpacks its
-4-bit weights again in every step.
+The first version took 41 s. Two changes made the difference:
+
+- **The decoder stays on the GPU**: 4 s instead of 20 s. Before, every strip of the picture went from Java to the GPU and back. The new one differs from it by
+  at most 1 of 255 in any colour of a test picture.
+- **The painter multiplies on the tensor cores**: 1.8 s a step instead of 3.5 s. The profile had shown matrix products in 32 bits, not the unpacking of the
+  4-bit weights, which takes 0.06 s. Attention was already in 16 bits; in 32 bits, a step took 20 s.
+
+Next is the first step: about 4 s of it go into loading the weights and compiling the kernels again for every picture.
 
 ## Please note
 
