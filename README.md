@@ -3,6 +3,10 @@
 Describe a photograph, and watch it develop: rough and red after a few seconds, sharp and in colour at the end. 1024 x 1024 pixels, painted by Java
 on your own GPU.
 
+<p align="center"><img src="media/java-tornado.jpg" width="640" alt="A purple tornado with a glowing golden honeycomb rises from a cup of coffee, with bees and drops of honey around it"></p>
+
+<p align="center"><i>Java, a tornado and a beehive, made with Darkroom at 1024 x 1024.</i></p>
+
 ![A tiny library in a tree and an old fisherman appear in red darkroom light, and then in colour](media/darkroom.gif)
 
 [The video](media/darkroom.mp4). Painting is shown 8 times faster than it was on an RTX 3070; the rest is at real speed.
@@ -15,7 +19,7 @@ It is all Java, in one process, on one computer. No Python, no cloud:
 
 ![A library in a tree, a whale of glass, an old fisherman, and a fox in the rain](media/four.jpg)
 
-All four are from this program.
+These four are from Darkroom too.
 
 ## Run it
 
