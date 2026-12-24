@@ -23,6 +23,8 @@ final class Developer {
 
     private static final int STRIP = Integer.getInteger("strip", 62);
 
+    private static final int LOOKING = 2048;
+
     /** Without a GPU, or with -Dstrips=true, everything runs in 32 bits and in strips, as in the reference. */
     private static final boolean ON_GPU = !"cpu".equals(System.getProperty("jitnn.backend")) && !Boolean.getBoolean("strips");
 
@@ -230,7 +232,15 @@ final class Developer {
         int c = x.dim(1);
         int points = x.dim(2) * x.dim(3);
         Tensor h = norm(x, at + "group_norm").reshape(1, c, points).permute(0, 2, 1);
-        Tensor seen = F.scaledDotProductAttention(linear(h, at + "to_q"), linear(h, at + "to_k"), linear(h, at + "to_v"), null, false, -1);
+        Tensor q = linear(h, at + "to_q");
+        Tensor k = linear(h, at + "to_k");
+        Tensor v = linear(h, at + "to_v");
+        // every point looks at every point, some at a time: the whole table would take 1 GB for a picture of 1024 x 1024
+        var parts = new Tensor[Math.ceilDiv(points, LOOKING)];
+        for (int i = 0; i < parts.length; i++) {
+            parts[i] = F.scaledDotProductAttention(q.slice(1, i * LOOKING, Math.min(points, (i + 1) * LOOKING)), k, v, null, false, -1);
+        }
+        Tensor seen = parts.length == 1 ? parts[0] : Tensor.cat(1, parts);
         return x.add(linear(seen, at + "to_out.0").permute(0, 2, 1).reshape(1, c, x.dim(2), x.dim(3)));
     }
 
