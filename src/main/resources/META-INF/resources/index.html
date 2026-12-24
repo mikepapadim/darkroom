@@ -107,5 +107,13 @@
     };
     $('prompt').value = ideas['Fox in the rain'];
     wall();
+    (async () => {
+        for (let s; !(s = await (await fetch('api/status')).json()).ready; await new Promise(r => setTimeout(r, 700))) {
+            $('go').disabled = true;
+            $('status').textContent = s.problem || s.text;
+            if (s.problem) return;
+        }
+        if ($('go').disabled) { $('go').disabled = false; $('status').textContent = ''; }
+    })();
 </script>
 </html>

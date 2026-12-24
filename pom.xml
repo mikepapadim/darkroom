@@ -30,6 +30,7 @@
         <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-drivers-cuda</artifactId><version>${tornadovm.version}</version></dependency>
         <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cublas</artifactId><version>${tornadovm.version}</version></dependency>
         <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cudnn</artifactId><version>${tornadovm.version}</version></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     </dependencies>
 
     <build>
@@ -46,6 +47,12 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
                 <configuration><parameters>true</parameters></configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
+                <configuration><argLine>--enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector -Djitnn.backend=cpu -Djava.awt.headless=true</argLine></configuration>
             </plugin>
         </plugins>
     </build>

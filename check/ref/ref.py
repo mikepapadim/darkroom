@@ -1,6 +1,6 @@
 # Reference numbers from the diffusers library, on the CPU: ref.py text|look|develop
 import sys, os, numpy as np, torch
-W=os.path.expanduser('~/repos/darkroom/trial/'); O=W+'ref/num/'; os.makedirs(O,exist_ok=True); torch.set_num_threads(8); torch.set_grad_enabled(False)
+W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..',''); O=W+'ref/num/'; os.makedirs(O,exist_ok=True); torch.set_num_threads(8); torch.set_grad_enabled(False)
 P='A red fox standing in heavy rain on a mossy forest path at dusk'; N=16
 save=lambda n,t: t.detach().float().numpy().astype('<f4').tofile(O+n)
 load=lambda n,*s: torch.from_numpy(np.fromfile(O+n,'<f4').reshape(s).copy())

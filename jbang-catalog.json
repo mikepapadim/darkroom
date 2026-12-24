@@ -1,0 +1,10 @@
+{
+  "catalogs": {},
+  "aliases": {
+    "darkroom": {
+      "script-ref": "Demo.java",
+      "description": "Darkroom: type an idea, get a photograph, in Java on the GPU"
+    }
+  },
+  "templates": {}
+}

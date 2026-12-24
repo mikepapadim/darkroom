@@ -1,0 +1,11 @@
+Darkroom
+Licensed under the Apache License 2.0, see LICENSE.
+
+Networks, downloaded when the demo runs
+---------------------------------------
+FLUX.2 klein 4B, Black Forest Labs, Apache License 2.0; GGUF version of the transformer by Unsloth
+Qwen3 4B, Alibaba Cloud, Apache License 2.0; GGUF version by Unsloth
+
+src/main/resources/preview.txt was fitted with the encoder of FLUX.2 klein 4B on eight pictures made with that model.
+
+FLUX is a name of Black Forest Labs. They do not endorse this demo.

@@ -3,16 +3,15 @@ package darkroom;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import ai.beestream.jitnn.Tensor;
 
-/** Compares each network with the numbers that trial/ref/ref.py wrote. Arguments: text, look, paint, develop. */
+/** Compares each network with the numbers that check/ref/ref.py wrote. Arguments: text, look, paint, develop. */
 final class Check {
 
-    private static final Path TRIAL = Path.of(System.getProperty("trial", "trial"));
-    private static final Path NUMBERS = TRIAL.resolve("ref/num");
+    private static final Path FOLDER = Path.of(System.getProperty("check", "check"));
+    private static final Path NUMBERS = FOLDER.resolve("ref/num");
     private static final int SIDE = 16;
 
     public static void main(String[] args) throws Exception {
@@ -20,10 +19,10 @@ final class Check {
             long start = System.nanoTime();
             switch (part) {
                 case "text" -> {
-                    var reader = new PromptReader(Path.of(System.getProperty("user.home"), ".langchain4j/models/unsloth_Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf"), TRIAL.resolve("ref/tok/tokenizer.json"));
+                    var reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
                     String prompt = "A red fox standing in heavy rain on a mossy forest path at dusk";
                     String ids = String.join(" ", java.util.Arrays.stream(reader.numbers(prompt)).mapToObj(String::valueOf).toList());
-                    System.out.println("same words: " + ids.equals(Files.readString(NUMBERS.resolve("ids.txt")).strip()));
+                    System.out.println("same words: " + ids.equals(java.nio.file.Files.readString(NUMBERS.resolve("ids.txt")).strip()));
                     float[] mine = reader.read(prompt).toFloatArray();
                     float[] theirs = numbers("prompt.bin");
                     int words = reader.numbers(prompt).length * 7680;
@@ -51,7 +50,7 @@ final class Check {
                     compare("clean picture", x, numbers("clean.bin"), 0, x.length);
                 }
                 case "develop" -> {
-                    float[] mine = new Developer(TRIAL.resolve("weights/vae.safetensors")).develop(numbers("clean.bin"), SIDE, SIDE);
+                    float[] mine = new Developer(Files.DEVELOPER.path()).develop(numbers("clean.bin"), SIDE, SIDE);
                     compare("pixels", mine, numbers("pixels.bin"), 0, mine.length);
                 }
                 default -> throw new IllegalArgumentException(part);
@@ -62,7 +61,7 @@ final class Check {
     }
 
     private static Painter painter() throws IOException {
-        return new Painter(TRIAL.resolve("weights/klein-q4km.gguf"));
+        return new Painter(Files.PAINTER.path());
     }
 
     private static Tensor noise() throws IOException {
@@ -74,7 +73,7 @@ final class Check {
     }
 
     private static float[] numbers(String name) throws IOException {
-        var bytes = ByteBuffer.wrap(Files.readAllBytes(NUMBERS.resolve(name))).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+        var bytes = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(NUMBERS.resolve(name))).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
         float[] values = new float[bytes.remaining()];
         bytes.get(values);
         return values;

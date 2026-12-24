@@ -3,7 +3,6 @@ package darkroom;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Map;
@@ -19,8 +18,10 @@ import org.jboss.logging.Logger;
 
 import ai.beestream.jitnn.JitnnRuntime;
 import ai.beestream.jitnn.Tensor;
+import io.quarkus.runtime.StartupEvent;
 import io.smallrye.mutiny.Multi;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.POST;
@@ -34,7 +35,6 @@ import jakarta.ws.rs.core.MediaType;
 public class Studio {
 
     private static final Logger LOG = Logger.getLogger("Darkroom");
-    private static final Path TRIAL = Path.of(System.getProperty("trial", "trial"));
     private static final Path GALLERY = Path.of(System.getProperty("user.home"), "Pictures", "darkroom", "made");
     private static final int STEPS = 4;
     private static final Pattern REFUSED = Pattern.compile("\\b(nude|nudes|naked|nsfw|porn\\w*|sex|sexy|sexual\\w*|erotic\\w*|topless|hentai|genital\\w*|lingerie|undress\\w*)\\b", Pattern.CASE_INSENSITIVE);
@@ -44,6 +44,33 @@ public class Studio {
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
     public record News(String stage, int step, double seconds, String preview, String file, long seed, String problem) {
+    }
+
+    /** What the page asks for until it may paint. */
+    public record Status(boolean ready, String text, String problem) {
+    }
+
+    private volatile Status status = new Status(false, "Starting", "");
+
+    void start(@Observes StartupEvent event) {
+        Thread.ofPlatform().name("downloads").daemon().start(() -> {
+            try {
+                for (Files file : Files.values()) {
+                    file.get(part -> status = new Status(false, "Downloading the networks, " + (file.ordinal() + 1) + " of " + Files.values().length + ": " + Math.round(part * 100) + " %", ""));
+                }
+                status = new Status(true, "", "");
+            } catch (IOException | InterruptedException e) {
+                LOG.error("No download", e);
+                status = new Status(false, "", "The download failed: " + e.getMessage() + ". Start Darkroom again to continue it.");
+            }
+        });
+    }
+
+    @GET
+    @jakarta.ws.rs.Path("status")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Status status() {
+        return status;
     }
 
     private final ExecutorService gpu = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("gpu").daemon().factory());
@@ -57,10 +84,13 @@ public class Studio {
         String prompt = order.prompt() == null ? "" : order.prompt().strip();
         int size = Math.clamp(order.size(), 256, 1024) / 256 * 256;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
+        if (!status.ready()) {
+            return Multi.createFrom().item(problem("The networks are not here yet."));
+        }
         if (prompt.isEmpty() || prompt.length() > 1500) {
             return Multi.createFrom().item(problem("Describe the picture in up to 1500 letters."));
         }
-        if (REFUSED.matcher(prompt).find()) {
+        if (refused(prompt)) {
             return Multi.createFrom().item(problem("Darkroom does not make sexual pictures."));
         }
         return Multi.createFrom().<News>emitter(emitter -> {
@@ -89,20 +119,25 @@ public class Studio {
     @Produces("image/png")
     public byte[] picture(@PathParam("name") String name) throws IOException {
         Path file = GALLERY.resolve(name);
-        if (!name.matches("[0-9a-z-]+\\.png") || !Files.exists(file)) {
+        if (!name.matches("[0-9a-z-]+\\.png") || !java.nio.file.Files.exists(file)) {
             throw new NotFoundException();
         }
-        return Files.readAllBytes(file);
+        return java.nio.file.Files.readAllBytes(file);
     }
 
     @GET
     @jakarta.ws.rs.Path("pictures")
     @Produces(MediaType.APPLICATION_JSON)
     public java.util.List<String> pictures() throws IOException {
-        Files.createDirectories(GALLERY);
-        try (var files = Files.list(GALLERY)) {
+        java.nio.file.Files.createDirectories(GALLERY);
+        try (var files = java.nio.file.Files.list(GALLERY)) {
             return files.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".png")).sorted(java.util.Comparator.reverseOrder()).limit(24).toList();
         }
+    }
+
+    /** A plain list of words; a local tool with a small conscience, not a safety system. */
+    static boolean refused(String prompt) {
+        return REFUSED.matcher(prompt).find();
     }
 
     private void work(String prompt, int side, long seed, Consumer<News> tell) throws IOException {
@@ -111,7 +146,7 @@ public class Studio {
         float[] read = prompts.get(prompt);
         if (read == null) {
             tell.accept(new News("Reading your words", 0, 0, null, null, seed, null));
-            var reader = new PromptReader(Path.of(System.getProperty("user.home"), ".langchain4j/models/unsloth_Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf"), TRIAL.resolve("ref/tok/tokenizer.json"));
+            var reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
             read = reader.read(prompt).toFloatArray();
             reader.release();
             JitnnRuntime.reset();
@@ -121,7 +156,7 @@ public class Studio {
             prompts.put(prompt, read);
         }
         tell.accept(new News("Painting", 0, since(start), null, null, seed, null));
-        var painter = new Painter(TRIAL.resolve("weights/klein-q4km.gguf"));
+        var painter = new Painter(Files.PAINTER.path());
         var preview = new Preview();
         var random = new Random(seed);
         float[] x = new float[patches * Painter.CHANNELS];
@@ -143,9 +178,9 @@ public class Studio {
         words.release();
         JitnnRuntime.reset();
         tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null));
-        BufferedImage image = Print.image(new Developer(TRIAL.resolve("weights/vae.safetensors")).develop(x, side, side), side * 16);
+        BufferedImage image = Print.image(new Developer(Files.DEVELOPER.path()).develop(x, side, side), side * 16);
         JitnnRuntime.reset();
-        Files.createDirectories(GALLERY);
+        java.nio.file.Files.createDirectories(GALLERY);
         String name = System.currentTimeMillis() + "-" + seed + ".png";
         Print.write(image, GALLERY.resolve(name), prompt, seed);
         LOG.infof("%d x %d in %.1f s", side * 16, side * 16, since(start));

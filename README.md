@@ -1,0 +1,86 @@
+# Darkroom
+
+Describe a photograph, and watch it develop: rough and red after a few seconds, sharp and in colour at the end. 1024 x 1024 pixels, painted by Java
+on your own GPU.
+
+![A tiny library in a tree and an old fisherman appear in red darkroom light, and then in colour](media/darkroom.gif)
+
+[The video](media/darkroom.mp4). Painting is shown 8 times faster than it was on an RTX 3070; the rest is at real speed.
+
+It is all Java, in one process, on one computer. No Python, no cloud:
+
+- **[jitNN](https://github.com/beestream-ai/jitNN)** runs the three networks of FLUX.2 klein 4B: one reads your words, one paints, one develops the pixels.
+- **[TornadoVM](https://github.com/beehive-lab/TornadoVM)** compiles the Java kernels under it for the GPU, and calls cuBLAS.
+- **[Quarkus](https://quarkus.io)** puts it on a page.
+
+![A library in a tree, a whale of glass, an old fisherman, and a fox in the rain](media/four.jpg)
+
+All four are from this program.
+
+## Run it
+
+```bash
+git clone https://github.com/mikepapadim/darkroom && cd darkroom
+jbang darkroom
+```
+
+Then open http://localhost:8104. The first start downloads 5.3 GB of networks to `~/.cache/darkroom`. TornadoVM comes from Maven Central;
+there is no SDK to install. Without JBang: `./run.sh`, with JDK 25.
+
+You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, and about 16 GB of memory. A picture of 1024 x 1024
+takes up to 7 GB of the GPU, so close what else uses it. Smaller pictures need less. This has only been run on an RTX 3070 so far. There is no Mac version yet.
+
+`PORT` changes the port, `GPU_MEMORY` (6GB) how much of the GPU Java may use, and `DARKROOM_FOLDER` where the networks are.
+The server listens on localhost only. Pictures are saved in `~/Pictures/darkroom/made`.
+
+## Try
+
+1. **Say what, where, which light, which lens.** "An old lighthouse in a storm at night, long exposure photograph" works better than "lighthouse".
+2. **Change a few words and keep the seed**, for a variation of the same picture.
+3. **Ask for a sign with one short word on it.** Small text in the background often comes out as nonsense, and hands can still go wrong.
+
+## How it works
+
+A picture is a grid of patches of 16 x 16 pixels, with 128 numbers each. It starts as noise.
+
+1. [`PromptReader`](src/main/java/darkroom/PromptReader.java) reads the prompt with Qwen3 4B. It does not want an answer: it takes what the network has in
+   mind after layers 9, 18 and 27.
+2. [`Painter`](src/main/java/darkroom/Painter.java) is the transformer, with 25 layers. It looks at the noise and the words, and says where the
+   clean picture lies. Four such steps are enough.
+3. [`Preview`](src/main/java/darkroom/Preview.java) turns the patches into rough colours with one small matrix, for the red picture on the page.
+4. [`Developer`](src/main/java/darkroom/Developer.java) is the decoder, which makes the pixels. It works in strips, and counts the numbers for each group norm over the
+   whole picture first, so there are no seams.
+
+The three do not fit into 8 GB together, so they take turns.
+
+## Is it right?
+
+The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](check.sh) compares the Java networks with the
+[diffusers](https://github.com/huggingface/diffusers) library, which runs on the CPU with [`check/ref/ref.py`](check/ref/ref.py), for a picture of 256 x 256:
+
+| On an RTX 3070 | Cosine | Relative error |
+|---|---:|---:|
+| Words, after 27 layers | 1.000000 | 0.00000 |
+| Patches, after all four steps | 0.999982 | 0.00599 |
+| Pixels | 1.000000 | 0.00000 |
+
+## How fast?
+
+| 1024 x 1024 on an RTX 3070 | |
+|---|---:|
+| Whole picture, five made on the page | 41.1 to 46.1 s |
+| One step of the painter, warm | 3.8 s |
+| Developing | about 24 s |
+
+One picture of 512 x 512 took 17.8 s. Attention runs in 16 bits on the tensor cores; in 32 bits, a step took 20 s. Developing is slow because the strips travel between Java and the
+GPU after every convolution. That is the next thing to improve.
+
+## Please note
+
+- The pictures are made up. Each PNG says inside that it is AI-generated, with its prompt and seed.
+- Do not use it to deceive people, or for pictures of real people without their consent. A short word list refuses sexual prompts; it is not a safety system.
+- This project is not connected to Black Forest Labs, who made FLUX.2.
+
+Licensed under the [Apache License 2.0](LICENSE). The networks have licences of their own, see [NOTICE](NOTICE).
+
+More demos like this: [Java GPU AI demos](https://github.com/mikepapadim/java-gpu-ai-demos).

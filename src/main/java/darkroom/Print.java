@@ -16,8 +16,6 @@ import ai.beestream.jitnn.Tensor;
 /** From a prompt to a PNG: java darkroom.Print side seed file.png "prompt". */
 final class Print {
 
-    private static final Path TRIAL = Path.of(System.getProperty("trial", "trial"));
-
     public static void main(String[] args) throws Exception {
         int side = Integer.parseInt(args[0]) / 16;
         int patches = side * side;
@@ -30,13 +28,13 @@ final class Print {
             System.exit(0);
         }
         long start = System.nanoTime();
-        var reader = new PromptReader(Path.of(System.getProperty("user.home"), ".langchain4j/models/unsloth_Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf"), TRIAL.resolve("ref/tok/tokenizer.json"));
+        var reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
         float[] prompt = reader.read(args[3]).toFloatArray();
         reader.release();
         JitnnRuntime.reset();
         start = lap("prompt", start);
 
-        var painter = new Painter(TRIAL.resolve("weights/klein-q4km.gguf"));
+        var painter = new Painter(Files.PAINTER.path());
         var random = new Random(Long.parseLong(args[1]));
         float[] x = new float[patches * Painter.CHANNELS];
         for (int i = 0; i < x.length; i++) {
@@ -68,7 +66,7 @@ final class Print {
 
     private static void develop(float[] x, int side, String file) throws Exception {
         long start = System.nanoTime();
-        float[] rgb = new Developer(TRIAL.resolve("weights/vae.safetensors")).develop(x, side, side);
+        float[] rgb = new Developer(Files.DEVELOPER.path()).develop(x, side, side);
         lap("develop", start);
         write(image(rgb, side * 16), Path.of(file), "", 0);
     }

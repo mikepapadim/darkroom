@@ -2,7 +2,7 @@
 import os, numpy as np, torch
 from PIL import Image
 from diffusers import AutoencoderKLFlux2
-W=os.path.expanduser('~/repos/darkroom/trial/'); torch.set_grad_enabled(False); torch.set_num_threads(12)
+W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..',''); torch.set_grad_enabled(False); torch.set_num_threads(12)
 m=AutoencoderKLFlux2.from_pretrained(W+'ref/vae',torch_dtype=torch.float32); mean=m.bn.running_mean.view(1,-1,1,1); std=torch.sqrt(m.bn.running_var.view(1,-1,1,1)+1e-4)
 A,B=[],[]
 for i in range(1,9):
