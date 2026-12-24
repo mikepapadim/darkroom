@@ -64,7 +64,8 @@ final class Developer {
                 points[((c >> 2) * rows * 2 + y) * cols * 2 + x] = patches[p * 128 + c] * spread[c] + mean[c];
             }
         }
-        return Grad.inference(() -> {
+        try (var half = Boolean.getBoolean("half") ? ai.beestream.jitnn.Autocast.enableHalf() : null) {
+            return Grad.inference(() -> {
             Tensor x = conv(Tensor.of(points, 1, 32, rows * 2, cols * 2), "post_quant_conv", 0);
             x = conv(x, "decoder.conv_in", 1);
             x = residual(x, "decoder.mid_block.resnets.0.");
@@ -80,6 +81,7 @@ final class Developer {
             }
             return conv(norm(x, "decoder.conv_norm_out").silu(), "decoder.conv_out", 1);
         }).toFloatArray();
+        }
     }
 
     private Tensor residual(Tensor x, String at) {

@@ -17,6 +17,14 @@ final class Print {
     public static void main(String[] args) throws Exception {
         int side = Integer.parseInt(args[0]) / 16;
         int patches = side * side;
+        Path latent = Path.of(args[2] + ".latent");
+        if (args.length == 3) { // only develop again
+            var bytes = java.nio.ByteBuffer.wrap(java.nio.file.Files.readAllBytes(latent)).asFloatBuffer();
+            float[] saved = new float[bytes.remaining()];
+            bytes.get(saved);
+            develop(saved, side, args[2]);
+            System.exit(0);
+        }
         long start = System.nanoTime();
         var reader = new PromptReader(Path.of(System.getProperty("user.home"), ".langchain4j/models/unsloth_Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf"), TRIAL.resolve("ref/tok/tokenizer.json"));
         float[] prompt = reader.read(args[3]).toFloatArray();
@@ -42,6 +50,15 @@ final class Print {
         painter.release();
         JitnnRuntime.reset();
 
+        var bytes = java.nio.ByteBuffer.allocate(4 * x.length);
+        bytes.asFloatBuffer().put(x);
+        java.nio.file.Files.write(latent, bytes.array());
+        develop(x, side, args[2]);
+        System.exit(0);
+    }
+
+    private static void develop(float[] x, int side, String file) throws Exception {
+        long start = System.nanoTime();
         float[] rgb = new Developer(TRIAL.resolve("weights/vae.safetensors")).develop(x, side, side);
         lap("develop", start);
         int size = side * 16;
@@ -53,8 +70,7 @@ final class Print {
             }
             picture.setRGB(i % size, i / size, colour);
         }
-        ImageIO.write(picture, "png", Path.of(args[2]).toFile());
-        System.exit(0);
+        ImageIO.write(picture, "png", Path.of(file).toFile());
     }
 
     private static long lap(String what, long start) {
