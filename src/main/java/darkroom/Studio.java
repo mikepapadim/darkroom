@@ -197,7 +197,7 @@ public class Studio {
         java.nio.file.Files.createDirectories(GALLERY);
         try (var files = java.nio.file.Files.list(GALLERY)) {
             return files.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".png")).sorted(java.util.Comparator.reverseOrder()).limit(24)
-                    .map(f -> new Picture(f, named(f) && java.nio.file.Files.exists(patchesOf(f)))).toList();
+                    .map(Picture::of).toList();
         }
     }
 
@@ -206,8 +206,16 @@ public class Studio {
         return REFUSED.matcher(prompt).find();
     }
 
-    /** @param changeable whether its patches are there, so that it can be changed */
-    public record Picture(String name, boolean changeable) {
+    /**
+     * @param changeable whether its patches are there, so that it can be changed
+     * @param small      whether a larger print of it can be made
+     */
+    public record Picture(String name, boolean changeable, boolean small) {
+
+        static Picture of(String name) {
+            boolean changeable = named(name) && java.nio.file.Files.exists(patchesOf(name));
+            return new Picture(name, changeable, changeable && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < 64 * 64 * Painter.CHANNELS * 4L);
+        }
     }
 
     /*
@@ -262,6 +270,8 @@ public class Studio {
         return GALLERY.resolve("patches").resolve(name.replace(".png", ".f32"));
     }
 
+    private static final String SAME = "Make this picture larger and sharper, with the same composition";
+
     /** The words of a picture, for a larger print. */
     private static Path wordsOf(String name) {
         return GALLERY.resolve("patches").resolve(name.replace(".png", ".txt"));
@@ -308,13 +318,13 @@ public class Studio {
         }
         JitnnRuntime.reset();
         monitor.took("paint", "jitNN", "GPU", System.nanoTime() - began);
-        began = System.nanoTime();
         if (developer == null) {
             developer = new Developer(Files.DEVELOPER.path());
         }
         java.nio.file.Files.createDirectories(GALLERY);
         for (int draft = 0; draft < job.count(); draft++) {
             long seed = job.seed() + draft;
+            began = System.nanoTime();
             tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null, draft));
             BufferedImage image = Print.image(developer.develop(painted[draft], job.side(), job.side()), job.side() * 16);
             JitnnRuntime.reset();
@@ -322,10 +332,11 @@ public class Studio {
             String from = job.from() == null ? "" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
             Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed);
             keep(painted[draft], name);
-            java.nio.file.Files.writeString(wordsOf(name), job.prompt());
+            // "add a second moon" must not add a third one to the larger print
+            java.nio.file.Files.writeString(wordsOf(name), job.from() == null || job.larger() ? job.prompt() : SAME);
+            monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
             tell.accept(new News(draft == job.count() - 1 ? "Done" : "Developed", STEPS, since(start), null, name, seed, null, draft));
         }
-        monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
         LOG.infof("%d of %d x %d in %.1f s", job.count(), job.side() * 16, job.side() * 16, since(start));
     }
 
