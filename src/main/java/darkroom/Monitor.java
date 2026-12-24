@@ -62,6 +62,10 @@ public class Monitor {
         return memory == null ? Double.NaN : read(memory, 24, 8);
     }
 
+    void pictures(java.util.concurrent.atomic.AtomicLong waiting) {
+        Gauge.builder("darkroom.pictures.waiting", waiting, java.util.concurrent.atomic.AtomicLong::get).description("Pictures in the making or waiting").register(registry);
+    }
+
     private void gauge(String name, String unit, String description, ToDoubleFunction<Monitor> value) {
         Gauge.builder(name, this, value).baseUnit(unit).description(description).strongReference(true).register(registry);
     }

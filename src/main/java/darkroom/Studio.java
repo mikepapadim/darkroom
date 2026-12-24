@@ -72,6 +72,7 @@ public class Studio {
 
     Studio(Monitor monitor) {
         this.monitor = monitor;
+        monitor.pictures(waiting);
     }
 
     private volatile Status status = new Status(false, "Starting", "", GPU);

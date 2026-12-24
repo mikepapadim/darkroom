@@ -18,7 +18,7 @@ final class Weights {
     private static final boolean UNPACKED = "cpu".equals(System.getProperty("jitnn.backend"));
 
     /** The products run in BF16 on the tensor cores, and add up in FP32. The model was published in BF16. */
-    private static final boolean BFLOAT = Boolean.getBoolean("bf16");
+    private static final ai.beestream.jitnn.DType FORMAT = System.getProperty("format") == null ? null : ai.beestream.jitnn.DType.valueOf(System.getProperty("format"));
 
     private final GgufFile file;
     private final Map<String, Tensor> read = new HashMap<>();
@@ -47,7 +47,7 @@ final class Weights {
     /** The product with a packed weight. */
     Tensor linear(Tensor x, String name) {
         if (!UNPACKED) {
-            return BFLOAT ? x.bfloat16().matmul(Gguf.dequantize(get(name)).bfloat16(), false, true) : Gguf.linear(x, get(name), null);
+            return FORMAT != null ? x.to(FORMAT).matmul(Gguf.dequantize(get(name)).to(FORMAT), false, true) : Gguf.linear(x, get(name), null);
         }
         return F.linear(x, get(name), null);
     }
