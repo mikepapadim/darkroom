@@ -11,6 +11,9 @@
 //DEPS ai.beestream:jitnn-core:0.3.0
 //DEPS ai.beestream:jitnn-nn:0.3.0
 //DEPS ai.beestream:jitnn-gguf:0.3.0
+//DEPS com.qxotic:jinfer-langchain4j:0.4.1
+//DEPS com.qxotic:jinfer-qwen35:0.4.1
+//DEPS com.qxotic:jam-native:0.4.1
 //SOURCES src/main/java/darkroom/Developer.java
 //SOURCES src/main/java/darkroom/Files.java
 //SOURCES src/main/java/darkroom/Painter.java
@@ -19,6 +22,7 @@
 //SOURCES src/main/java/darkroom/PromptReader.java
 //SOURCES src/main/java/darkroom/Studio.java
 //SOURCES src/main/java/darkroom/Weights.java
+//SOURCES src/main/java/darkroom/Writer.java
 //SOURCES src/main/java/darkroom/Main.java
 //FILES application.properties=src/main/resources/application.properties
 //FILES preview.txt=src/main/resources/preview.txt

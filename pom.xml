@@ -12,6 +12,7 @@
         <quarkus.version>4.0.1</quarkus.version>
         <jitnn.version>0.3.0</jitnn.version>
         <tornadovm.version>8.3.1-jdk22plus</tornadovm.version>
+        <jinfer.version>0.4.1</jinfer.version>
     </properties>
 
     <dependencyManagement>
@@ -30,6 +31,9 @@
         <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-drivers-cuda</artifactId><version>${tornadovm.version}</version></dependency>
         <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cublas</artifactId><version>${tornadovm.version}</version></dependency>
         <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cudnn</artifactId><version>${tornadovm.version}</version></dependency>
+        <dependency><groupId>com.qxotic</groupId><artifactId>jinfer-langchain4j</artifactId><version>${jinfer.version}</version></dependency>
+        <dependency><groupId>com.qxotic</groupId><artifactId>jinfer-qwen35</artifactId><version>${jinfer.version}</version></dependency>
+        <dependency><groupId>com.qxotic</groupId><artifactId>jam-native</artifactId><version>${jinfer.version}</version></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     </dependencies>
 

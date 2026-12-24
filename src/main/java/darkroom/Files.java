@@ -14,7 +14,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.function.DoubleConsumer;
 
-/** What is downloaded once: the networks, 5.3 GB. Every file is pinned by its SHA-256. */
+/** What is downloaded once: 5.3 GB of networks, and 2.7 GB for the writer when it is first asked. Every file is pinned by its SHA-256. */
 enum Files {
 
     PAINTER("flux-2-klein-4b-Q4_K_M.gguf", "https://huggingface.co/unsloth/FLUX.2-klein-4B-GGUF/resolve/a09d5bb51ac4000ccd9643d10e9db3ed14200508/flux-2-klein-4b-Q4_K_M.gguf", 2_604_311_104L,
@@ -24,7 +24,12 @@ enum Files {
     TOKENIZER("qwen3-tokenizer.json", "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/resolve/e7b7dc27f91deacad38e78976d1f2b499d76a294/tokenizer/tokenizer.json", 11_422_654,
             "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"),
     READER("Qwen3-4B-Q4_K_M.gguf", "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf", 2_497_281_312L,
-            "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a");
+            "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"),
+    WRITER("Qwen3.5-4B-Q4_K_M.gguf", "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf", 2_740_937_888L,
+            "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4");
+
+    /** What a picture needs. */
+    static final java.util.List<Files> TO_PAINT = java.util.List.of(PAINTER, DEVELOPER, TOKENIZER, READER);
 
     private static final Path FOLDER = Path.of(System.getenv().getOrDefault("DARKROOM_FOLDER", Path.of(System.getProperty("user.home"), ".cache", "darkroom").toString()));
 

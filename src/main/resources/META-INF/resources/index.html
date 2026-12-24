@@ -17,6 +17,7 @@
     :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
     .row { display: flex; gap: 10px; margin: 12px 0; } .row label { flex: 1; font-size: 13px; color: var(--dim); } .row select, .row input { width: 100%; display: block; margin-top: 4px; color: var(--text); }
     #go { width: 100%; background: var(--red); color: #1b0502; border: 0; font-weight: 700; padding: 13px; }
+    #help { display: flex; gap: 8px; margin-top: 6px; } #help button { font-size: 13.5px; padding: 6px 10px; }
     #ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; } #ideas button { font-size: 13.5px; padding: 6px 10px; }
     #paper { position: relative; aspect-ratio: 1; max-height: calc(100vh - 130px); background: #1a0f0d; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 auto; }
     #paper img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .8s; } #paper img.on { opacity: 1; }
@@ -30,6 +31,7 @@
         <h1>Darkroom</h1>
         <p>Describe a photograph. Java paints it on your GPU, and nothing leaves this computer.</p>
         <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
+        <div id="help"><button id="describe">Describe it for me</button><button id="undo" hidden>Back to my words</button></div>
         <div class="row">
             <label>Size<select id="size"><option value="512">512, quick</option><option value="768">768</option><option value="1024" selected>1024, best</option></select></label>
             <label>Seed<input id="seed" inputmode="numeric" placeholder="random"></label>
@@ -55,7 +57,7 @@
         'Tiny library': 'A tiny library built inside a hollow tree trunk, warm lamps, hundreds of small books, a spiral staircase, moss and mushrooms outside, tilt-shift photograph',
     };
     for (const [name, text] of Object.entries(ideas)) {
-        $('ideas').append(Object.assign(document.createElement('button'), {textContent: name, onclick: () => { $('prompt').value = text; $('prompt').focus(); }}));
+        $('ideas').append(Object.assign(document.createElement('button'), {textContent: name, onclick: () => { if ($('prompt').readOnly) return; $('prompt').value = text; $('undo').hidden = true; $('prompt').focus(); }}));
     }
     function show(img, src, wet) {
         $('paper').classList.toggle('wet', wet);
@@ -74,26 +76,49 @@
         const a = Object.assign(document.createElement('a'), {href: url, download: 'darkroom-' + name, textContent: 'Save'});
         $('status').replaceChildren(text, a);
     }
+    let mine = '';
+    $('undo').onclick = () => { $('prompt').value = mine; $('undo').hidden = true; $('prompt').focus(); };
+    $('describe').onclick = async () => {
+        const idea = $('prompt').value.trim(), wasReady = !$('go').disabled; let text = '';
+        $('describe').disabled = $('go').disabled = $('prompt').readOnly = true;
+        try {
+            const answer = await fetch('api/describe', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: idea})});
+            await lines(answer, words => {
+                if (words.problem) throw new Error(words.problem);
+                if (words.stage) $('status').textContent = words.stage;
+                if (words.text) { text += words.text; $('prompt').value = text.trimStart(); $('prompt').scrollTop = 1e6; }
+            });
+            $('prompt').value = text.trim(); mine = idea; $('undo').hidden = false;
+            $('status').textContent = 'Change what you like, then make the picture.';
+        } catch (e) {
+            $('prompt').value = idea;
+            $('status').textContent = e.message;
+        }
+        $('describe').disabled = $('prompt').readOnly = false; $('go').disabled = !wasReady;
+    };
+    async function lines(answer, each) {
+        const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
+        let rest = '';
+        for (let part; !(part = await reader.read()).done;) {
+            const all = (rest + part.value).split('\n'); rest = all.pop();
+            for (const line of all.filter(l => l.trim())) each(JSON.parse(line));
+        }
+    }
     $('go').onclick = async () => {
         const began = performance.now(); let now = 'Starting';
-        $('go').disabled = true;
+        $('go').disabled = $('describe').disabled = true;
         for (const img of [$('rough'), $('sharp')]) { img.classList.remove('on'); }
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
         try {
             const seed = $('seed').value.trim();
             const answer = await fetch('api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt: $('prompt').value, size: +$('size').value, seed: /^\d+$/.test(seed) ? +seed : null})});
-            const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
-            let rest = '', end;
-            for (let part; !(part = await reader.read()).done;) {
-                const lines = (rest + part.value).split('\n'); rest = lines.pop();
-                for (const line of lines.filter(l => l.trim())) {
-                    const news = JSON.parse(line);
-                    if (news.problem) throw new Error(news.problem);
-                    now = news.stage === 'Painting' ? 'Painting, step ' + Math.min(4, news.step + 1) + ' of 4' : news.stage;
-                    if (news.preview) show($('rough'), news.preview, true);
-                    if (news.file) end = news;
-                }
-            }
+            let end;
+            await lines(answer, news => {
+                if (news.problem) throw new Error(news.problem);
+                now = news.stage === 'Painting' ? 'Painting, step ' + Math.min(4, news.step + 1) + ' of 4' : news.stage;
+                if (news.preview) show($('rough'), news.preview, true);
+                if (news.file) end = news;
+            });
             if (!end) throw new Error('No picture came back.');
             clearInterval(clock);
             show($('sharp'), 'api/picture/' + end.file, false);
@@ -103,7 +128,7 @@
             clearInterval(clock);
             $('status').textContent = e.message;
         }
-        $('go').disabled = false;
+        $('go').disabled = $('describe').disabled = false;
     };
     $('prompt').value = ideas['Fox in the rain'];
     wall();

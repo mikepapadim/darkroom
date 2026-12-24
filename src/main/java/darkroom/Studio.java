@@ -55,8 +55,8 @@ public class Studio {
     void start(@Observes StartupEvent event) {
         Thread.ofPlatform().name("downloads").daemon().start(() -> {
             try {
-                for (Files file : Files.values()) {
-                    file.get(part -> status = new Status(false, "Downloading the networks, " + (file.ordinal() + 1) + " of " + Files.values().length + ": " + Math.round(part * 100) + " %", ""));
+                for (Files file : Files.TO_PAINT) {
+                    file.get(part -> status = new Status(false, "Downloading the networks, " + (file.ordinal() + 1) + " of " + Files.TO_PAINT.size() + ": " + Math.round(part * 100) + " %", ""));
                 }
                 status = new Status(true, "", "");
             } catch (IOException | InterruptedException e) {
