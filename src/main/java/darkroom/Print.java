@@ -68,7 +68,7 @@ final class Print {
         long start = System.nanoTime();
         float[] rgb = new Developer(Files.DEVELOPER.path()).develop(x, side, side);
         lap("develop", start);
-        write(image(rgb, new Frame(side, side)), Path.of(file), "", 0);
+        write(image(rgb, new Frame(side, side)), Path.of(file), "", 0, false);
     }
 
     private static long lap(String what, long start) {
@@ -106,7 +106,7 @@ final class Print {
             <?xpacket end="r"?>""";
 
     /** What a picture says about itself: its words, its seed and its shape. */
-    record Made(String words, long seed, Frame frame) {
+    record Made(String words, long seed, Frame frame, boolean moss) {
     }
 
     /** Reads what {@link #write} has written, without the pixels. */
@@ -116,29 +116,31 @@ final class Print {
             reader.setInput(in, true);
             String words = "";
             long seed = 0;
+            boolean moss = false;
             var texts = ((IIOMetadataNode) reader.getImageMetadata(0).getAsTree("javax_imageio_png_1.0")).getElementsByTagName("iTXtEntry");
             for (int i = 0; i < texts.getLength(); i++) {
                 var text = (IIOMetadataNode) texts.item(i);
                 switch (text.getAttribute("keyword")) {
                     case "Description" -> words = text.getAttribute("text");
                     case "Seed" -> seed = Long.parseLong(text.getAttribute("text"));
+                    case "Source" -> moss = text.getAttribute("text").contains("MOSS");
                     default -> {
                     }
                 }
             }
-            return new Made(words, seed, new Frame(reader.getHeight(0) / Frame.PATCH, reader.getWidth(0) / Frame.PATCH));
+            return new Made(words, seed, new Frame(reader.getHeight(0) / Frame.PATCH, reader.getWidth(0) / Frame.PATCH), moss);
         } finally {
             reader.dispose();
         }
     }
 
-    /** A PNG that says in itself that a computer made it, and from which words. */
-    static void write(BufferedImage image, Path file, String prompt, long seed) throws IOException {
+    /** A PNG that says in itself that a computer made it, with which network, and from which words. */
+    static void write(BufferedImage image, Path file, String prompt, long seed, boolean moss) throws IOException {
         var writer = ImageIO.getImageWritersByFormatName("png").next();
         var data = writer.getDefaultImageMetadata(ImageTypeSpecifier.createFromRenderedImage(image), null);
         var root = new IIOMetadataNode("javax_imageio_png_1.0");
         var texts = new IIOMetadataNode("iTXt");
-        for (String[] pair : new String[][] {{"Software", "Darkroom"}, {"Source", "AI-generated image, FLUX.2 klein 4B"}, {"Description", prompt}, {"Seed", String.valueOf(seed)}, {"XML:com.adobe.xmp", MADE_BY_AI}}) {
+        for (String[] pair : new String[][] {{"Software", "Darkroom"}, {"Source", "AI-generated image, " + (moss ? "MOSS-Image" : "FLUX.2 klein 4B")}, {"Description", prompt}, {"Seed", String.valueOf(seed)}, {"XML:com.adobe.xmp", MADE_BY_AI}}) {
             var text = new IIOMetadataNode("iTXtEntry");
             text.setAttribute("keyword", pair[0]);
             text.setAttribute("compressionFlag", "FALSE");

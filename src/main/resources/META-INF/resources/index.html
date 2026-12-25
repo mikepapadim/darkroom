@@ -73,6 +73,7 @@
             <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
             <div id="help"><button id="describe">Describe it for me</button><button id="undo" hidden>Back to my words</button><a href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener" title="Written on the CPU by jinfer, from Quixotic AI"><img src="jinfer.png" alt="" width="24" height="24">jinfer</a></div>
         </div>
+        <fieldset class="sizes" id="painter" style="flex: none" aria-label="Who paints"><label title="Reads and paints on the GPU"><input type="radio" name="painter" value="flux" checked>FLUX.2 klein</label><label title="Newer, and larger: a language model of 9 billion numbers reads your words on the CPU. 10 GB to download the first time"><input type="radio" name="painter" value="moss">MOSS-Image</label></fieldset>
         <fieldset class="sizes" id="size" style="flex: none" aria-label="Size of the picture"><label><input type="radio" name="size" value="512">512</label><label><input type="radio" name="size" value="768">768</label><label><input type="radio" name="size" value="1024" checked>1024</label><label title="Four small pictures to choose from; print the best one large"><input type="radio" name="size" value="4">4 drafts</label></fieldset>
         <div class="row">
             <fieldset class="sizes" id="shape" aria-label="Shape of the picture"><label><input type="radio" name="shape" value="square" checked><i></i>Square</label><label><input type="radio" name="shape" value="wide"><i class="w"></i>Wide</label><label><input type="radio" name="shape" value="tall"><i class="t"></i>Tall</label></fieldset>
@@ -175,7 +176,7 @@
         telling = name; $('story').replaceChildren();
         const answer = name && await fetch('api/story/' + name).catch(() => null);
         if (!answer?.ok || telling !== name) return;
-        const {words, seed, width, height, from, there} = await answer.json();
+        const {words, seed, width, height, from, there, moss} = await answer.json();
         if (telling !== name || !words) return;
         const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick: () => { if (!$('go').disabled && !$('prompt').readOnly) onclick(); }});
         $('story').append(Object.assign(document.createElement('span'), {textContent: words, title: words}));
@@ -187,6 +188,7 @@
             const now = $('prompt').value;
             if (now !== words) { mine = now; $('undo').hidden = !now.trim(); }
             $('prompt').value = words; $('seed').value = seed;
+            document.querySelector(`[name=painter][value=${moss ? 'moss' : 'flux'}]`).checked = true; $('painter').onchange();
             const size = width === height ? width : Math.min(width, height) / 3 * 4;
             document.querySelector(`[name=shape][value=${width > height ? 'wide' : width < height ? 'tall' : 'square'}]`).checked = true;
             const choice = document.querySelector(`[name=size][value="${size}"]`); if (choice) { choice.checked = true; $('size').onchange(); }
@@ -245,8 +247,18 @@
     }
     $('go').onclick = () => {
         const size = +document.querySelector('[name=size]:checked').value;
-        make({prompt: $('prompt').value, shape: chosen('shape'), ...(size === 4 ? {size: 512, count: 4} : {size})});
+        make({prompt: $('prompt').value, shape: chosen('shape'), painter: chosen('painter'), ...(size === 4 ? {size: 512, count: 4} : {size})});
     };
+    // the line on the right shows who works for this picture: MOSS-Image has its words read on the CPU
+    function line(moss) {
+        const read = $('s-read'), paint = $('s-paint');
+        if (moss) $('s-describe').after(read); else paint.before(read);
+        read.href = moss ? $('s-describe').href : paint.href; read.querySelector('img').src = moss ? 'jinfer.png' : 'jitnn.svg'; read.querySelector('em').textContent = moss ? 'jinfer' : 'jitNN';
+        read.querySelector('em').nextSibling.textContent = moss ? ' Qwen3.5 9B' : ' Qwen3 4B'; paint.querySelector('em').nextSibling.textContent = moss ? ' MOSS-Image 5B' : ' FLUX.2 klein 4B';
+    }
+    const store = v => { try { return v ? localStorage.setItem('painter', v) : localStorage.getItem('painter'); } catch (e) { return null; } };
+    $('painter').onchange = () => { store(chosen('painter')); if (!$('go').disabled) line(chosen('painter') === 'moss'); };
+    if (store() === 'moss') { document.querySelector('[name=painter][value=moss]').checked = true; line(true); }
     $('size').onchange = () => $('go').textContent = document.querySelector('[name=size]:checked').value === '4' ? 'Make four drafts' : 'Make the picture';
     $('change').onsubmit = e => { e.preventDefault(); if (!$('go').disabled && $('how').value.trim()) make({prompt: $('how').value, from: current}); };
     let order = null;
@@ -256,7 +268,7 @@
         order = {...wanted, id: Date.now() + '-' + Math.random().toString(36).slice(2)};
         const keys = document.activeElement === $('go'), small = little;
         $('go').hidden = true; $('stop').hidden = $('stop').disabled = false; $('stop').textContent = 'Stop'; if (keys) $('stop').focus();
-        const began = performance.now(); let now = 'Starting';
+        const began = performance.now(); let now = 'Starting'; line(order.painter === 'moss');
         $('go').disabled = $('describe').disabled = true;
         const earlier = order.from && 'api/picture/' + order.from; pair(null); tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
         if (!earlier) for (const img of [$('rough'), $('sharp')]) img.classList.remove('on'); // a change starts from the picture you see
@@ -290,7 +302,7 @@
             if (earlier) { open(order.from, true, small); $('status').prepend(e.message); } else { $('rough').classList.remove('on'); wall(); }
         }
         const back = document.activeElement === $('stop'); $('stop').hidden = true; $('go').hidden = false;
-        work(null); document.body.classList.remove('working');
+        work(null); line(chosen('painter') === 'moss'); document.body.classList.remove('working');
         $('go').disabled = $('describe').disabled = $('apply').disabled = false; if (back) $('go').focus();
     }
     // the monitor: once a second, from the metrics that Quarkus shows

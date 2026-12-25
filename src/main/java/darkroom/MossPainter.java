@@ -159,6 +159,9 @@ final class MossPainter {
 
     /** Cosine and sine for each patch and word: 16 angles each for nothing, the place in the text, the row and the column. */
     private Tensor[] turns(Frame frame, int words) {
+        if (turns.size() >= 8 && !turns.containsKey(new Place(frame, words))) {
+            forgetTurns();
+        }
         return turns.computeIfAbsent(new Place(frame, words), _ -> {
             int patches = frame.patches();
             float[] cos = new float[(patches + words) * HEAD / 2];
@@ -210,7 +213,14 @@ final class MossPainter {
         weights.release();
         steps.values().forEach(Tensor::release);
         steps.clear();
-        turns.values().forEach(t -> { t[0].release(); t[1].release(); });
+        forgetTurns();
+    }
+
+    private void forgetTurns() {
+        turns.values().forEach(turn -> {
+            turn[0].release();
+            turn[1].release();
+        });
         turns.clear();
     }
 }
