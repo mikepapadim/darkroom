@@ -4,8 +4,6 @@ Licensed under the Apache License 2.0, see LICENSE.
 The page uses the font Figtree, Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree), under the SIL Open Font License 1.1
 (https://openfontlicense.org).
 
-The matrix product for Apple chips in Metal.java is adapted from tornado-blas, Copyright (c) 2026 Beestream Ltd, under the Apache License 2.0.
-
 Networks, downloaded when the demo runs
 ---------------------------------------
 FLUX.2 klein 4B, Black Forest Labs, Apache License 2.0; GGUF version of the transformer by Unsloth
