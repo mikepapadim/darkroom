@@ -1,0 +1,5099 @@
+{
+ "comment": "What the native image must keep besides what Quarkus and jinfer name themselves. Traced with GraalVM's native-image-agent (java -agentlib:native-image-agent=config-output-dir=... on the jar of ./run.sh leyden) while every feature of the page was used, cut down to TornadoVM, jitNN, AWT and darkroom.Kernels, and widened to all kernels of jitNN, since another GPU may take others. A new kernel in darkroom.Kernels may need its TornadoFunctions$Task type here, and a new call through the FFM API its downcall.",
+ "reflection": [
+  {
+   "type": "ai.beestream.jitnn.kernels.AttentionGatherKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.AttentionHalfKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.BitwiseKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.CompactKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.ConvChannelsLastKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.ConvKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.CtcKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.ElementwiseKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FftKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FlashKernels128"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FlashKernels32"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FlashKernels64"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FlashMma"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FlashTiled64"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FlashTiled64Half"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FoldKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.Fp8Kernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FragmentGemmKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.FusedKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.GemmKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.GgufKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.GgufKernels$1"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.IndexKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.Int8Kernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.LayerwiseOptimKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.LibraryGlueKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.LinalgKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.LowPrecision"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.MmaGemmKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.MmaInt8Kernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.MultiTensorKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.NdIndexKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.NormKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.PoolKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.Q8Kernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.RandomKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.ReduceKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.ResizeKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.RnnKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.SampleKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.ScanKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.SoftmaxKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.SparseKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.SpatialKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.TreeKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.jitllm.NativeProjectionKernels"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.jitllm.TransformerComputeKernelsQ4_0"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.jitllm.TransformerComputeKernelsQ4_1"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.jitllm.TransformerComputeKernelsQ4_K"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.jitllm.TransformerComputeKernelsQ5_K"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.jitllm.TransformerComputeKernelsQ6_K"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.jitllm.package-info"
+  },
+  {
+   "type": "ai.beestream.jitnn.kernels.package-info"
+  },
+  {
+   "type": "ai.beestream.jitnn.natives.Libs$Probe",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "ai.beestream.jitnn.ops.Fusion$Pass",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "com.qxotic.jam.libjam.NativeJAMProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "com.qxotic.jinfer.fetch.JdkTransport",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "com.qxotic.jinfer.hub.FfmConsole",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "com.qxotic.jinfer.models.qwen35.Qwen35Provider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "darkroom.Kernels"
+  },
+  {
+   "type": "java.awt.GraphicsEnvironment",
+   "jniAccessible": true,
+   "methods": [
+    {
+     "name": "isHeadless",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "java.awt.image.BufferedImage",
+   "jniAccessible": true,
+   "fields": [
+    {
+     "name": "colorModel"
+    },
+    {
+     "name": "imageType"
+    },
+    {
+     "name": "raster"
+    }
+   ],
+   "methods": [
+    {
+     "name": "getRGB",
+     "parameterTypes": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int[]",
+      "int",
+      "int"
+     ]
+    },
+    {
+     "name": "setRGB",
+     "parameterTypes": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int[]",
+      "int",
+      "int"
+     ]
+    }
+   ]
+  },
+  {
+   "type": "java.awt.image.ColorModel",
+   "jniAccessible": true,
+   "fields": [
+    {
+     "name": "colorSpace"
+    },
+    {
+     "name": "colorSpaceType"
+    },
+    {
+     "name": "isAlphaPremultiplied"
+    },
+    {
+     "name": "is_sRGB"
+    },
+    {
+     "name": "nBits"
+    },
+    {
+     "name": "numComponents"
+    },
+    {
+     "name": "supportsAlpha"
+    },
+    {
+     "name": "transparency"
+    }
+   ],
+   "methods": [
+    {
+     "name": "getRGBdefault",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "java.awt.image.Raster",
+   "jniAccessible": true,
+   "fields": [
+    {
+     "name": "dataBuffer"
+    },
+    {
+     "name": "height"
+    },
+    {
+     "name": "minX"
+    },
+    {
+     "name": "minY"
+    },
+    {
+     "name": "numBands"
+    },
+    {
+     "name": "numDataElements"
+    },
+    {
+     "name": "sampleModel"
+    },
+    {
+     "name": "sampleModelTranslateX"
+    },
+    {
+     "name": "sampleModelTranslateY"
+    },
+    {
+     "name": "width"
+    }
+   ]
+  },
+  {
+   "type": "java.awt.image.SampleModel",
+   "jniAccessible": true,
+   "fields": [
+    {
+     "name": "height"
+    },
+    {
+     "name": "width"
+    }
+   ],
+   "methods": [
+    {
+     "name": "getPixels",
+     "parameterTypes": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int[]",
+      "java.awt.image.DataBuffer"
+     ]
+    },
+    {
+     "name": "setPixels",
+     "parameterTypes": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int[]",
+      "java.awt.image.DataBuffer"
+     ]
+    }
+   ]
+  },
+  {
+   "type": "java.awt.image.SinglePixelPackedSampleModel",
+   "jniAccessible": true,
+   "fields": [
+    {
+     "name": "bitMasks"
+    },
+    {
+     "name": "bitOffsets"
+    },
+    {
+     "name": "bitSizes"
+    },
+    {
+     "name": "maxBitSize"
+    }
+   ]
+  },
+  {
+   "type": "javax.imageio.spi.ImageReaderSpi"
+  },
+  {
+   "type": "javax.imageio.spi.ImageReaderWriterSpi",
+   "methods": [
+    {
+     "name": "getFormatNames",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "javax.imageio.spi.ImageWriterSpi"
+  },
+  {
+   "type": "jdk.incubator.vector.VectorOperators",
+   "fields": [
+    {
+     "name": "B2D"
+    },
+    {
+     "name": "B2F"
+    },
+    {
+     "name": "B2I"
+    },
+    {
+     "name": "B2L"
+    },
+    {
+     "name": "B2S"
+    },
+    {
+     "name": "D2B"
+    },
+    {
+     "name": "D2F"
+    },
+    {
+     "name": "D2I"
+    },
+    {
+     "name": "D2L"
+    },
+    {
+     "name": "D2S"
+    },
+    {
+     "name": "F2B"
+    },
+    {
+     "name": "F2D"
+    },
+    {
+     "name": "F2I"
+    },
+    {
+     "name": "F2L"
+    },
+    {
+     "name": "F2S"
+    },
+    {
+     "name": "I2B"
+    },
+    {
+     "name": "I2D"
+    },
+    {
+     "name": "I2F"
+    },
+    {
+     "name": "I2L"
+    },
+    {
+     "name": "I2S"
+    },
+    {
+     "name": "L2B"
+    },
+    {
+     "name": "L2D"
+    },
+    {
+     "name": "L2F"
+    },
+    {
+     "name": "L2I"
+    },
+    {
+     "name": "L2S"
+    },
+    {
+     "name": "REINTERPRET_D2L"
+    },
+    {
+     "name": "REINTERPRET_F2I"
+    },
+    {
+     "name": "REINTERPRET_I2F"
+    },
+    {
+     "name": "REINTERPRET_L2D"
+    },
+    {
+     "name": "S2B"
+    },
+    {
+     "name": "S2D"
+    },
+    {
+     "name": "S2F"
+    },
+    {
+     "name": "S2I"
+    },
+    {
+     "name": "S2L"
+    },
+    {
+     "name": "ZERO_EXTEND_B2I"
+    },
+    {
+     "name": "ZERO_EXTEND_B2L"
+    },
+    {
+     "name": "ZERO_EXTEND_B2S"
+    },
+    {
+     "name": "ZERO_EXTEND_I2L"
+    },
+    {
+     "name": "ZERO_EXTEND_S2I"
+    },
+    {
+     "name": "ZERO_EXTEND_S2L"
+    }
+   ]
+  },
+  {
+   "type": "sun.awt.image.IntegerComponentRaster",
+   "jniAccessible": true,
+   "fields": [
+    {
+     "name": "data"
+    },
+    {
+     "name": "dataOffsets"
+    },
+    {
+     "name": "pixelStride"
+    },
+    {
+     "name": "scanlineStride"
+    },
+    {
+     "name": "type"
+    }
+   ]
+  },
+  {
+   "type": "sun.java2d.Disposer",
+   "jniAccessible": true,
+   "methods": [
+    {
+     "name": "addRecord",
+     "parameterTypes": [
+      "java.lang.Object",
+      "long",
+      "long"
+     ]
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.KernelContext",
+   "fields": [
+    {
+     "name": "globalGroupSizeX"
+    },
+    {
+     "name": "globalGroupSizeY"
+    },
+    {
+     "name": "globalGroupSizeZ"
+    },
+    {
+     "name": "globalIdx"
+    },
+    {
+     "name": "globalIdy"
+    },
+    {
+     "name": "globalIdz"
+    },
+    {
+     "name": "groupIdx"
+    },
+    {
+     "name": "groupIdy"
+    },
+    {
+     "name": "groupIdz"
+    },
+    {
+     "name": "localGroupSizeX"
+    },
+    {
+     "name": "localGroupSizeY"
+    },
+    {
+     "name": "localGroupSizeZ"
+    },
+    {
+     "name": "localIdx"
+    },
+    {
+     "name": "localIdy"
+    },
+    {
+     "name": "localIdz"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.enums.MMAShape"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.math.TornadoMath"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.CudaFlags",
+   "fields": [
+    {
+     "name": "CODE_CACHE"
+    },
+    {
+     "name": "CODE_CACHE_DIR"
+    },
+    {
+     "name": "COMPILER_FLAGS"
+    },
+    {
+     "name": "COMPILE_PROFILE"
+    },
+    {
+     "name": "COMPUTE_STREAMS"
+    },
+    {
+     "name": "DEVICE_RUNTIME_PATH"
+    },
+    {
+     "name": "GRAPH_ASYNC_LAUNCH"
+    },
+    {
+     "name": "HOST_PINNING"
+    },
+    {
+     "name": "HOST_PINNING_ALL"
+    },
+    {
+     "name": "MATHDX_HOME"
+    },
+    {
+     "name": "NVCC"
+    },
+    {
+     "name": "PENDING_LAUNCH_COUNT"
+    },
+    {
+     "name": "PRIORITY"
+    },
+    {
+     "name": "SCHEDULING"
+    },
+    {
+     "name": "STAGED_CHUNK_SIZE"
+    },
+    {
+     "name": "STAGED_FILL_THREADS"
+    },
+    {
+     "name": "STAGED_MIN_SIZE"
+    },
+    {
+     "name": "STAGED_RING_DEPTH"
+    },
+    {
+     "name": "STAGED_TRANSFERS"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.DebugFlags",
+   "fields": [
+    {
+     "name": "DEBUG"
+    },
+    {
+     "name": "DUMP_BYTECODES_DIR"
+    },
+    {
+     "name": "FULL_DEBUG"
+    },
+    {
+     "name": "FUZZ_GEN_DIR"
+    },
+    {
+     "name": "PRINT_BYTECODES"
+    },
+    {
+     "name": "PRINT_BYTECODES_COLOR"
+    },
+    {
+     "name": "PRINT_BYTECODES_STYLE"
+    },
+    {
+     "name": "PRINT_KERNEL"
+    },
+    {
+     "name": "PRINT_KERNEL_DIR"
+    },
+    {
+     "name": "THREAD_INFO"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.HipFlags",
+   "fields": [
+    {
+     "name": "CODE_CACHE"
+    },
+    {
+     "name": "CODE_CACHE_DIR"
+    },
+    {
+     "name": "COMPILER_FLAGS"
+    },
+    {
+     "name": "COMPILE_PROFILE"
+    },
+    {
+     "name": "COMPUTE_STREAMS"
+    },
+    {
+     "name": "GRAPH_ASYNC_LAUNCH"
+    },
+    {
+     "name": "HOST_PINNING"
+    },
+    {
+     "name": "HOST_PINNING_ALL"
+    },
+    {
+     "name": "PRIORITY"
+    },
+    {
+     "name": "SCHEDULING"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.LibraryFlags",
+   "fields": [
+    {
+     "name": "CUDF_GPU_TARGETS"
+    },
+    {
+     "name": "CUDF_LIBRARY"
+    },
+    {
+     "name": "CUDNN_DETERMINISTIC"
+    },
+    {
+     "name": "CUDNN_FP32_MATH"
+    },
+    {
+     "name": "CUVS_GPU_TARGETS"
+    },
+    {
+     "name": "CUVS_LIBRARY"
+    },
+    {
+     "name": "GPU_TARGET_CHECK"
+    },
+    {
+     "name": "HIPCOMP_LIBRARY"
+    },
+    {
+     "name": "MLX_ASYNC"
+    },
+    {
+     "name": "MLX_METALLIB"
+    },
+    {
+     "name": "NCCL_LIBRARY"
+    },
+    {
+     "name": "NCCL_SPIN_WAIT_MICROS"
+    },
+    {
+     "name": "PARQUET_DECODE_ALL"
+    },
+    {
+     "name": "PARQUET_GPU_VERBOSE"
+    },
+    {
+     "name": "PARQUET_PREFETCH"
+    },
+    {
+     "name": "PARQUET_PREFETCH_UPLOAD"
+    },
+    {
+     "name": "PARQUET_STAGE2"
+    },
+    {
+     "name": "PORTABLE_DENSE_GROUP_BY"
+    },
+    {
+     "name": "TIER"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.MetalFlags",
+   "fields": [
+    {
+     "name": "CODE_CACHE"
+    },
+    {
+     "name": "CODE_CACHE_DIR"
+    },
+    {
+     "name": "CODE_CACHE_DUMP"
+    },
+    {
+     "name": "COMPILER_FLAGS"
+    },
+    {
+     "name": "DISPATCH_BATCH"
+    },
+    {
+     "name": "DISPATCH_BATCH_SIZE"
+    },
+    {
+     "name": "DISPATCH_SPIN_WAIT"
+    },
+    {
+     "name": "FAST_MATH"
+    },
+    {
+     "name": "LOG_DIR"
+    },
+    {
+     "name": "PRIORITY"
+    },
+    {
+     "name": "PROFILING"
+    },
+    {
+     "name": "SOURCE_DIR"
+    },
+    {
+     "name": "SOURCE_DUMP"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.OpenCLFlags",
+   "fields": [
+    {
+     "name": "CODE_CACHE"
+    },
+    {
+     "name": "CODE_CACHE_DIR"
+    },
+    {
+     "name": "CODE_CACHE_DUMP"
+    },
+    {
+     "name": "COMPILER_FLAGS"
+    },
+    {
+     "name": "LOG_DIR"
+    },
+    {
+     "name": "PRIORITY"
+    },
+    {
+     "name": "PROFILING"
+    },
+    {
+     "name": "SOURCE_DIR"
+    },
+    {
+     "name": "SOURCE_DUMP"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.ProfilerFlags",
+   "fields": [
+    {
+     "name": "CHROME_EVENT_TRACER"
+    },
+    {
+     "name": "CHROME_EVENT_TRACER_FILE"
+    },
+    {
+     "name": "PROFILER"
+    },
+    {
+     "name": "PROFILER_DUMP_DIR"
+    },
+    {
+     "name": "PROFILER_LOG"
+    },
+    {
+     "name": "TIME_IN_NANOSECONDS"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.RuntimeFlags",
+   "fields": [
+    {
+     "name": "API_IMPLEMENTATION"
+    },
+    {
+     "name": "BACKEND_INDEX"
+    },
+    {
+     "name": "CONCURRENT_DEVICES"
+    },
+    {
+     "name": "DEALLOCATE_BUFFERS"
+    },
+    {
+     "name": "DEVICE_INDEX"
+    },
+    {
+     "name": "DEVICE_MEMORY"
+    },
+    {
+     "name": "ENABLED_BACKENDS"
+    },
+    {
+     "name": "HOME"
+    },
+    {
+     "name": "MAX_BYTECODE_SIZE"
+    },
+    {
+     "name": "OPTIONS_ALLOW"
+    },
+    {
+     "name": "OPTIONS_FILE"
+    },
+    {
+     "name": "OUT_OF_ORDER_EXECUTION"
+    },
+    {
+     "name": "RECOVER_BAILOUT"
+    },
+    {
+     "name": "REUSE_DEVICE_BUFFERS"
+    },
+    {
+     "name": "RUNTIME_IMPLEMENTATION"
+    },
+    {
+     "name": "SETTINGS_IMPLEMENTATION"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.TaskFlags",
+   "fields": [
+    {
+     "name": "BLOCK_SCHEDULER"
+    },
+    {
+     "name": "COARSENESS"
+    },
+    {
+     "name": "DEVICE"
+    },
+    {
+     "name": "GLOBAL_WORK_SIZE"
+    },
+    {
+     "name": "LOCAL_WORK_SIZE"
+    },
+    {
+     "name": "OPENCL_GPU_BLOCK_2D_X"
+    },
+    {
+     "name": "OPENCL_GPU_BLOCK_2D_Y"
+    },
+    {
+     "name": "OPENCL_GPU_BLOCK_X"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.options.TcFlags",
+   "fields": [
+    {
+     "name": "BOUNDS_CHECK"
+    },
+    {
+     "name": "COMPILE_TIMES"
+    },
+    {
+     "name": "DIVERGENCE"
+    },
+    {
+     "name": "DUMP"
+    },
+    {
+     "name": "DUMP_DIR"
+    },
+    {
+     "name": "DYNAMIC_SHAPES"
+    },
+    {
+     "name": "ENABLE_FMA"
+    },
+    {
+     "name": "FRAGMENT_PORTABLE"
+    },
+    {
+     "name": "JAVA_MATH"
+    },
+    {
+     "name": "MATH_OPTIMIZATIONS"
+    },
+    {
+     "name": "MEMOIZE"
+    },
+    {
+     "name": "NATIVE_HALF"
+    },
+    {
+     "name": "ONLY"
+    },
+    {
+     "name": "PARTIAL_UNROLL"
+    },
+    {
+     "name": "REPORT"
+    },
+    {
+     "name": "SIGNED_OVERFLOW_UNDEFINED"
+    },
+    {
+     "name": "STATS"
+    },
+    {
+     "name": "TILE_HINTS"
+    },
+    {
+     "name": "TILE_RANGE_LOOPS"
+    },
+    {
+     "name": "TILE_UNROLL_K_LOOP"
+    },
+    {
+     "name": "VARYING_SCALARS"
+    },
+    {
+     "name": "VERBOSE"
+    },
+    {
+     "name": "VERIFY"
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.types.HalfFloat"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.types.arrays.ByteArray"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.types.arrays.FloatArray"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.types.arrays.HalfFloatArray"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.types.arrays.IntArray"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.api.types.arrays.ShortArray"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.cublas.CuBlas"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.cublas.CuBlasLt"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.cublas.provider.CuBlasLibraryProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.cublas.provider.CuBlasLtLibraryProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.cudnn.CuDnn",
+   "methods": [
+    {
+     "name": "setStrictFp32",
+     "parameterTypes": [
+      "boolean"
+     ]
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.cudnn.provider.CuDnnLibraryProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.cufft.provider.CuFftLibraryProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.cusparse.provider.CusparseLibraryProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.cutlass.provider.CutlassLibraryProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.drivers.common.tc.TcAccessProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.drivers.cuda.CUDATornadoDriverProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.drivers.cuda.ffm.CUDADriverAPI",
+   "methods": [
+    {
+     "name": "isAvailable",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.drivers.cuda.ffm.NVRTCAPI",
+   "methods": [
+    {
+     "name": "isAvailable",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.drivers.hip.HIPTornadoDriverProvider"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.drivers.metal.MetalTornadoDriverProvider"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.drivers.opencl.OCLTornadoDriverProvider"
+  },
+  {
+   "type": "uk.ac.manchester.tornado.mlx.provider.MlxLibraryProvider",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.runtime.TornadoCoreRuntime",
+   "methods": [
+    {
+     "name": "getTornadoRuntime",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.runtime.common.Tornado",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "uk.ac.manchester.tornado.runtime.tasks.TornadoTaskGraph",
+   "methods": [
+    {
+     "name": "<init>",
+     "parameterTypes": [
+      "java.lang.String"
+     ]
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.dist.NcclOp",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.engine.Emitter",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.natives.Libs",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.natives.Libs",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.natives.Libs",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.natives.Libs",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Assign",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.AttentionSoftmax",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.AttentionSoftmax$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.BatchNorm2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.BatchNorm2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.BatchNorm2d$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.BatchNorm2d$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Binary",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Binary",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Binary",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Bitwise",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Bitwise$Not",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Cast",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$AddBias",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Layout",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Layout",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Layout",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Pool",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Pool",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task14"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Winograd",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Winograd",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Winograd",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Winograd",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task14"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Winograd",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ChannelsLast$Winograd",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Compact$Coords",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Compact$Expand",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Compact$Inverse",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Compact$RunLengths",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Compact$Scan",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Compact$Scan",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Compact$Values",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task14"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task16"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task19"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d$BackwardData",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d$BackwardData",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task14"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d$BackwardData",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task17"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d$BackwardData",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d$BackwardWeight",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task16"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d$BackwardWeight",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task19"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Conv2d$BackwardWeight",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.CrossEntropy",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.CrossEntropy",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.CrossEntropy$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Ctc",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Ctc$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task16"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Dft",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Dropout",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ElementwiseFused",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ElementwiseFused",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task14"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ElementwiseFused",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task15"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ElementwiseFused",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task16"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ElementwiseFused",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task17"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ElementwiseFused",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task18"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.ElementwiseFused",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task19"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Embedding",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Embedding$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task14"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task15"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task16"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task17"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.FlashAttention$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Fp8$Dequantize",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Fp8$Gemm",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task15"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Fp8$Quantize",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Fusion$FoldBatchNorm",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Gguf$Dequantize",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Gguf$MatVec",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Gguf$MatVec",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Gguf$MatVec",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.GradStats",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.GradStats",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Indexing$Gather",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Indexing$IndexSelect",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Indexing$IndexSelectBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Indexing$Scatter",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Indexing$SegmentReduce",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Indexing$SegmentReduceBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Int8$Linear",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task14"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Int8$Linear",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task15"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Int8$Linear",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task16"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Int8$Linear",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task17"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Int8$Linear",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task18"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Int8$Quantize",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Int8$QuantizeNhwc",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.LayerwiseOptim$LambMoments",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.LayerwiseOptim$LarsUpdate",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.LayerwiseOptim$TrustUpdate",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Linalg$Cholesky",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Linalg$Eigh",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Linalg$Lu",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Linalg$Qr",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Linalg$Svd",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Linalg$TriSolve",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Linear",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Linear",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Lrn",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Lrn$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.MatMul",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.MatMul",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.MatMul",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task14"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.MatMul",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.MatMul",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.MatMul",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.MatMul",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.NdIndexing",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.NdIndexing$GatherND",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.NdIndexing$ScatterND",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Nll",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Nll$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.OptimStep",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.OptimStep",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task16"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.OptimStep",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task19"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.OptimStep",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task20"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Ordered$CumprodBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Ordered$Scan",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Ordered$Sort",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Ordered$SortBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Permute",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Permute",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Pool2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Pool2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Pool2d$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Pool2d$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Quant$Dequantize",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Quant$LinearQ8",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Quant$Quantize",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task3"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RandomFill",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RandomFill",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$GruBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task15"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$GruBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$GruBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$GruOp",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$LstmBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$LstmBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task14"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$LstmBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$LstmBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$LstmOp",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Recurrent$LstmOp",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Reduce",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Reduce",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Reduce",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Reduce$ArgMax",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Rope",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RowNorm",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RowNorm",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RowNorm",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task13"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RowNorm",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RowNorm$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RowNorm$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RowNorm$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.RowNorm$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Sampling$Multinomial",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Sampling$TopK",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Sampling$TopKGrad",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Select$OneHot",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Select$Where",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Slice",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Slice$NarrowGrad",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Softmax",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Softmax$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Sparse$Sddmm",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Sparse$SpMM",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Spatial$AdaptivePool",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Spatial$AdaptivePoolBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Spatial$Fold",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Spatial$Pad",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Spatial$PadBackward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Spatial$Unfold",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Trees$Bin",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Trees$Histogram",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Trees$Predict",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Trees$Route",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Unary",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Upsample2d",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "ai.beestream.jitnn.ops.Upsample2d$Backward",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task12"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Kernels",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Kernels",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Kernels",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Kernels",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Kernels",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  }
+ ],
+ "resources": [
+  {
+   "glob": "ai/beestream/jitnn/kernels/**"
+  },
+  {
+   "glob": "ai/beestream/jitnn/natives/*.class"
+  },
+  {
+   "glob": "darkroom/Kernels.class"
+  },
+  {
+   "glob": "preview.txt"
+  },
+  {
+   "glob": "tuning/*.json"
+  },
+  {
+   "glob": "META-INF/services/ai.beestream.**"
+  },
+  {
+   "glob": "META-INF/services/uk.ac.manchester.**"
+  },
+  {
+   "glob": "META-INF/services/com.qxotic.**"
+  },
+  {
+   "module": "java.desktop",
+   "glob": "sun/awt/resources/awt_en.properties"
+  },
+  {
+   "module": "java.desktop",
+   "glob": "sun/awt/resources/awt_en_US.properties"
+  },
+  {
+   "bundle": "sun.awt.resources.awt"
+  }
+ ],
+ "foreign": {
+  "downcalls": [
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jint",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jint",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "void*",
+     "jlong",
+     "void*",
+     "jint",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jint",
+     "void*",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "jint",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "void",
+    "parameterTypes": [
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jlong",
+     "jint",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "void*",
+     "jlong",
+     "jint",
+     "jint",
+     "jlong",
+     "jint",
+     "jint",
+     "void*",
+     "jlong",
+     "jint",
+     "jint",
+     "jint",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "void",
+    "parameterTypes": [
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "void*",
+     "jint",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "jint",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "void*",
+     "jlong",
+     "jlong",
+     "void*",
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "jlong",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jint",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "void*",
+     "jlong",
+     "jlong",
+     "void*",
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "jint",
+     "jlong",
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jlong",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "jlong",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "void*",
+    "parameterTypes": [
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "void*",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jint",
+     "jlong",
+     "jlong",
+     "void*",
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "void",
+    "parameterTypes": [
+     "jint",
+     "jint",
+     "jint",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "jint",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "jdouble"
+    ]
+   },
+   {
+    "returnType": "void",
+    "parameterTypes": [
+     "jlong",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "void*",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "void*",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "void*",
+     "jlong",
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jbyte",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "void*",
+     "jlong",
+     "jint",
+     "jlong",
+     "jlong",
+     "jint",
+     "jlong",
+     "void*",
+     "jlong",
+     "jint",
+     "jlong",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "void*",
+     "void*",
+     "jint",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "jlong",
+     "void*",
+     "void*",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "void*",
+     "jlong",
+     "jint",
+     "jlong",
+     "jint",
+     "void*",
+     "jlong",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jint",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jlong",
+    "parameterTypes": [
+     "jlong",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "void*",
+     "jint",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "jint",
+     "void*",
+     "jlong",
+     "jint",
+     "jlong",
+     "jint",
+     "void*",
+     "jlong",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jint",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jlong",
+     "jint",
+     "jlong",
+     "jint",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jint",
+     "jlong",
+     "void*",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jlong",
+    "parameterTypes": []
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*",
+     "void*",
+     "jlong",
+     "jlong",
+     "jlong",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jint",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "void*",
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jlong",
+    "parameterTypes": [
+     "jint"
+    ]
+   },
+   {
+    "returnType": "jlong",
+    "parameterTypes": [
+     "jlong"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jlong",
+     "void*"
+    ]
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": []
+   },
+   {
+    "returnType": "jint",
+    "parameterTypes": [
+     "jlong",
+     "jint",
+     "void*"
+    ]
+   }
+  ]
+ }
+}

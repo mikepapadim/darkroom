@@ -83,7 +83,7 @@ JBang asks once whether you trust this source.
 
 Then open http://localhost:8104. The first start looks whether this computer has what is needed, and downloads 5.3 GB of networks to `~/.cache/darkroom`; the
 first description downloads another 2.7 GB. A download goes on where it was when the connection breaks. If port 8104 is taken: `PORT=8105 jbang darkroom@mikepapadim`. TornadoVM comes from Maven Central;
-there is no SDK to install. Without JBang: clone this repository and use `./run.sh`, with JDK 25.
+there is no SDK to install. Without JBang: clone this repository and use `./run.sh`, with JDK 25, or one of the [two faster ways to start](#start-faster).
 
 You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held up to 15 GB here. A picture of 1024 x 1024
 takes up to 7 GB of the GPU, so close what else uses it; Darkroom waits up to a minute for room. Smaller pictures need less. This has only been run on an RTX 3070 so far. There is no Mac version yet.
@@ -94,6 +94,26 @@ The GPU's numbers count all programs; Java reads them from NVIDIA's library, whi
 
 `PORT` changes the port, `GPU_MEMORY` (6GB) how much of the GPU Java may use, and `DARKROOM_FOLDER` where the networks are.
 The server listens on localhost only. Pictures are saved in `~/Pictures/darkroom/made`, with their patches in a folder beside them (2 MB each), for later changes.
+
+## Start faster
+
+Nothing here needs a special JVM, so Darkroom also runs with a [Project Leyden](https://openjdk.org/projects/leyden/) cache, and as a native image of
+[GraalVM](https://www.graalvm.org): one program that contains the page, the language model's engine, TornadoVM and its compiler, and still compiles the Java
+kernels for your GPU when it runs.
+
+| | Page answers after | Memory before the first picture | On the disk |
+|---|---:|---:|---:|
+| `./run.sh` | 0.57 s | 0.4 GB | JDK and jars |
+| `./run.sh leyden` | 0.38 s | 0.4 GB | the same, and a cache of 51 MB |
+| `./run.sh native` | 0.04 s | 0.2 GB | 95 MB, no JDK |
+
+Medians of three starts on a Core i9-14900, with the networks already downloaded. **Only the start gets faster.** A picture took as long in every one: run in turn, the first two
+pictures took 22.4 and 19.0 s native, and 22.6 and 19.0 s on the JVM. That time goes to the GPU and to copying the networks there. With the same words and seed, the native image painted the same pixels as the JVM, in all
+shapes, drafts, a change and a large print.
+
+- `./run.sh leyden` starts Darkroom once more after a build, to learn what it loads. It needs JDK 25 or newer, and learns again when the JDK changes.
+- `./run.sh native` needs GraalVM 25.0.4 or newer in `GRAALVM_HOME`, gcc, and about 5 GB of memory for a build of a minute on 24 cores. To take the program elsewhere, copy
+  `target/darkroom-1.0.0-runner` with the `.so` files beside it. The driver, the CUDA toolkit and cuDNN are still needed there.
 
 ## Try
 

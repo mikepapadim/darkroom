@@ -17,3 +17,19 @@ jobs:
           cache: maven
       # the tests need no GPU; check.sh compares the networks with the reference on a machine that has one
       - run: ./mvnw -B -ntp package
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          distribution: mandrel
+          java-version: 25
+          cache: maven
+      - run: ./mvnw -B -ntp package -Dnative -DskipTests
+      # there is no GPU here: the program must start, show its page, and say what is missing
+      - run: |
+          target/darkroom-1.0.0-runner &
+          sleep 3
+          curl -sf localhost:8104/ | grep -q Darkroom
+          curl -sf localhost:8104/api/status | tee /dev/stderr | grep -q "needs an NVIDIA GPU"

@@ -35,6 +35,7 @@
         <dependency><groupId>com.qxotic</groupId><artifactId>jinfer-langchain4j</artifactId><version>${jinfer.version}</version></dependency>
         <dependency><groupId>com.qxotic</groupId><artifactId>jinfer-qwen35</artifactId><version>${jinfer.version}</version></dependency>
         <dependency><groupId>com.qxotic</groupId><artifactId>jam-native</artifactId><version>${jinfer.version}</version></dependency>
+        <dependency><groupId>org.graalvm.sdk</groupId><artifactId>nativeimage</artifactId><scope>provided</scope></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     </dependencies>
 
@@ -61,4 +62,25 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- one program without a JVM: ./mvnw package -Dnative, with JAVA_HOME or GRAALVM_HOME at a GraalVM for JDK 25 -->
+        <profile>
+            <id>native</id>
+            <activation><property><name>native</name></property></activation>
+            <properties>
+                <quarkus.native.enabled>true</quarkus.native.enabled>
+                <quarkus.package.jar.enabled>false</quarkus.package.jar.enabled>
+            </properties>
+            <dependencies>
+                <!-- reads and writes the PNG files -->
+                <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-awt</artifactId></dependency>
+                <!-- jitNN can use these, so the native image must be able to look at them; Darkroom does not -->
+                <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-mlx</artifactId><version>${tornadovm.version}</version></dependency>
+                <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cutlass</artifactId><version>${tornadovm.version}</version></dependency>
+                <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cusparse</artifactId><version>${tornadovm.version}</version></dependency>
+                <dependency><groupId>io.github.beehive-lab</groupId><artifactId>tornado-cufft</artifactId><version>${tornadovm.version}</version></dependency>
+            </dependencies>
+        </profile>
+    </profiles>
 </project>
