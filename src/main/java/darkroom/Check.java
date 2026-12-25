@@ -100,17 +100,16 @@ final class Check {
                     compare("pixels", mine, numbers("pixels.bin"), 0, mine.length);
                 }
                 case "moss-text" -> {
-                    try (var reader = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf"))) {
-                        String prompt = "A red fox standing in heavy rain on a mossy forest path at dusk";
-                        int[] ids = reader.numbers(prompt);
-                        System.out.println("same words: " + String.join(" ", java.util.Arrays.stream(ids).mapToObj(String::valueOf).toList()).equals(java.nio.file.Files.readString(NUMBERS.resolve("moss/ids.txt")).strip()));
-                        long began = System.nanoTime();
-                        float[] mine = reader.read(ids);
-                        System.out.printf("%d words in %.0f ms%n", ids.length, (System.nanoTime() - began) / 1e6);
-                        compare("words", mine, numbers("moss/prompt.bin"), 0, mine.length);
-                        for (int word = 0; word < ids.length; word += 6) {
-                            compare("word " + word, mine, numbers("moss/prompt.bin"), word * MossReader.WIDTH, (word + 1) * MossReader.WIDTH);
-                        }
+                    var reader = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf"));
+                    String prompt = "A red fox standing in heavy rain on a mossy forest path at dusk";
+                    int[] ids = reader.numbers(prompt);
+                    System.out.println("same words: " + String.join(" ", java.util.Arrays.stream(ids).mapToObj(String::valueOf).toList()).equals(java.nio.file.Files.readString(NUMBERS.resolve("moss/ids.txt")).strip()));
+                    long began = System.nanoTime();
+                    float[] mine = reader.read(ids);
+                    System.out.printf("%d words in %.0f ms%n", ids.length, (System.nanoTime() - began) / 1e6);
+                    compare("words", mine, numbers("moss/prompt.bin"), 0, mine.length);
+                    for (int word = 0; word < ids.length; word += 6) {
+                        compare("word " + word, mine, numbers("moss/prompt.bin"), word * MossReader.WIDTH, (word + 1) * MossReader.WIDTH);
                     }
                 }
                 case "moss-look", "moss-paint" -> {
@@ -138,9 +137,7 @@ final class Check {
                 case "moss-picture" -> { // a whole picture from a prompt, as the app would make it: -Dprompt, -Dsize, -Dshape, -Dseed, -Dout
                     long began = System.nanoTime();
                     float[] words;
-                    try (var reader = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf"))) {
-                        words = reader.read(System.getProperty("prompt"));
-                    }
+                    words = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf")).read(System.getProperty("prompt"));
                     System.out.printf("%d words read, %.1f s%n", words.length / MossReader.WIDTH, (System.nanoTime() - began) / 1e9);
                     began = System.nanoTime();
                     var painter = new MossPainter(MOSS.resolve("MOSS-Image-SFT-Q4_K_M.gguf"), MOSS.resolve("moss_image_sft_4step_v2.0.safetensors"));

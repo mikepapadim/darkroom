@@ -362,9 +362,6 @@ public class Studio {
         if (painter != null) {
             painter.release();
         }
-        if (mossReader != null) {
-            mossReader.close();
-        }
         if (mossPainter != null) {
             mossPainter.release();
         }
