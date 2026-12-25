@@ -43,6 +43,25 @@ changes keep the shape.
 
 ![Wide: a whale of clear glass over a lake at sunrise. Tall: a person with a red umbrella in a rainy street at night](media/shapes.jpg)
 
+## Two painters
+
+Choose who paints: FLUX.2 klein, or [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT), a newer network of 5 billion numbers from October 2026.
+Its words are read by a language model of 9 billion numbers, Qwen3.5, and that one runs in jinfer on the CPU, so every picture is made by both processors: 0.6 to
+0.7 s of reading on the CPU for about 80 words, then the painting on the GPU.
+
+![A fox beside a signpost that reads DARKROOM, a pocket watch, a cafe with a neon sign that reads JAVA and a board that reads FRESH COFFEE, and a whale of glass over a lake](media/moss.jpg)
+
+These four are from MOSS-Image, and not picked from many. It likes long descriptions. On the page, "Change it" and "Print it large" work on its pictures too: both painters think in the
+same patches, so FLUX.2 can go on where MOSS-Image stopped.
+
+| On an RTX 3070, networks loaded | FLUX.2 klein | MOSS-Image |
+|---|---|---|
+| 1024 x 1024 | 13.6 s | 18.2 to 20.5 s |
+| Four drafts of 512 x 512 | 23.7 to 24.0 s | 20.0 s |
+| Download | 5.3 GB | 10.1 GB more, when first chosen |
+
+The 13.6 s and the 18.2 s are without the reading, since the words were read before. When you switch, the other painter leaves the memory, and the next picture takes a few seconds longer.
+
 ## Change it
 
 Say what should be different, and Java paints the same picture again with that change. Drag the line to compare before and after. Changes can follow each other.
@@ -153,6 +172,17 @@ The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](che
 
 The painter multiplies in BF16, the type the model was published in, and the library in FP32. With `-Dproducts=F32`, the patches are at 0.999982 and 0.00599.
 
+MOSS-Image is compared with its publishers' own pipeline and the transformers library in [`check/ref/moss.py`](check/ref/moss.py), with the same 4-bit weights:
+
+| On an RTX 3070 | Cosine | Relative error |
+|---|---:|---:|
+| Words, from jinfer on the CPU | 0.998134 | 0.06107 |
+| First step | 0.999651 | 0.02641 |
+| Patches, after all four steps | 0.990394 | 0.13861 |
+| Patches, after all four steps, with `-Dproducts=F32` | 0.998766 | 0.04968 |
+
+The steps start from the words of the reference. The difference is larger than for FLUX.2: BF16 rounds more here, in a network of 42 layers.
+
 ## How fast?
 
 | 1024 x 1024 on an RTX 3070 | |
@@ -175,7 +205,7 @@ PCIe link was found to run at generation 1 instead of 4; it should be quicker el
 
 - The pictures are made up. Each PNG says inside that it is AI-generated, with its prompt and seed.
 - Do not use it to deceive people, or for pictures of real people without their consent. A short word list refuses sexual prompts; it is not a safety system.
-- This project is not connected to Black Forest Labs, who made FLUX.2.
+- This project is not connected to Black Forest Labs, who made FLUX.2, nor to OpenMOSS, who made MOSS-Image.
 
 Licensed under the [Apache License 2.0](LICENSE). The networks have licences of their own, see [NOTICE](NOTICE).
 

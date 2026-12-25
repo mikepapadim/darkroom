@@ -350,6 +350,7 @@ public class Studio {
     private void only(boolean moss) {
         if (moss ? painter != null || reader != null : mossPainter != null || mossReader != null) {
             forget();
+            System.gc(); // the weights lie outside the heap, and go when the collector finds that nobody holds them
         }
     }
 
