@@ -346,6 +346,13 @@ public class Studio {
         unwanted.add(id);
     }
 
+    /** Two painters and their readers would fill 21 GB of the host's memory, so the one that is not wanted leaves. */
+    private void only(boolean moss) {
+        if (moss ? painter != null || reader != null : mossPainter != null || mossReader != null) {
+            forget();
+        }
+    }
+
     /** After a failure, everything starts afresh. */
     private void forget() {
         if (reader != null) {
@@ -428,6 +435,7 @@ public class Studio {
 
     private void work(Job job, Consumer<News> tell) throws IOException {
         long start = System.nanoTime();
+        only(job.moss());
         float[] read = read(job, tell);
         long began = System.nanoTime();
         tell.accept(new News("Painting", 0, since(start), null, null, job.seed(), null));
