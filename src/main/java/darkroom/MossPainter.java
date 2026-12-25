@@ -7,6 +7,7 @@ import java.lang.foreign.ValueLayout;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
@@ -14,6 +15,7 @@ import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.io.SafeTensors;
+import uk.ac.manchester.tornado.api.types.arrays.ShortArray;
 
 /**
  * The image transformer of MOSS-Image, 5 billion numbers in 42 layers that all look alike. It makes the same kind of patches as FLUX.2, so
@@ -25,6 +27,7 @@ final class MossPainter {
     private static final int HEADS = 24;
     private static final int HEAD = 128;
     private static final int LAYERS = 42;
+    private static final int AT_ONCE = Integer.getInteger("at.once", 1536);
 
     private final DType products;
     private final Weights weights;
@@ -40,7 +43,7 @@ final class MossPainter {
                     continue; // as large as the rank, so the scale is 1
                 }
                 int[] dims = java.util.Arrays.stream(entry.getValue().shape()).mapToInt(Math::toIntExact).toArray();
-                steps.put(entry.getKey().substring("diffusion_model.".length()), Tensor.persistent(Tensor.of(floats(fourSteps, entry.getValue()), dims)));
+                steps.put(entry.getKey().substring("diffusion_model.".length()), halved(floats(fourSteps, entry.getValue()), dims));
             }
         }
     }
@@ -51,6 +54,19 @@ final class MossPainter {
             SafeTensors.read(file, entry, bytes);
             return bytes.toArray(ValueLayout.JAVA_FLOAT);
         }
+    }
+
+    /** In 16 bits, half the memory: the numbers were trained in 32. */
+    private Tensor halved(float[] values, int[] dims) {
+        if (products != DType.BF16) {
+            return Tensor.persistent(Tensor.of(values, dims));
+        }
+        var bits = new ShortArray(values.length);
+        for (int i = 0; i < values.length; i++) {
+            int all = Float.floatToRawIntBits(values[i]);
+            bits.set(i, (short) (all + 0x7fff + (all >> 16 & 1) >>> 16)); // to the nearest, ties to even
+        }
+        return Tensor.persistent(bits, DType.BF16, dims);
     }
 
     /** Noise levels from 1 to 0, on the grid of a thousand levels that the network was trained on. */
@@ -89,12 +105,27 @@ final class MossPainter {
                 Tensor y = norm(x, at + "norm1").mul(move[1].add(1)).add(move[0]);
                 Tensor seen = attention(linear(y, at + "proj.q"), linear(y, at + "proj.k"), linear(y, at + "proj.v"), at, turn);
                 x = x.add(linear(seen, at + "proj.o").mul(move[2]));
-                Tensor[] wide = linear(norm(x, at + "norm2").mul(move[4].add(1)).add(move[3]), at + "proj.ffn_up_gate").chunk(2, 2);
-                x = x.add(linear(gated(wide[0], wide[1]), at + "proj.ffn_down").mul(move[5]));
+                x = x.add(inParts(norm(x, at + "norm2").mul(move[4].add(1)).add(move[3]), part -> {
+                    Tensor[] wide = linear(part, at + "proj.ffn_up_gate").chunk(2, 2);
+                    return linear(gated(wide[0], wide[1]), at + "proj.ffn_down");
+                }).mul(move[5]));
             }
             x = norm(x.narrow(1, 0, patches), "final_norm_video").mul(last[1].add(1)).add(last[0]);
             return F.linear(x, weights.get("final_linear_video.weight").to(DType.F32), null);
         });
+    }
+
+    /** Works on some patches at a time: inside, the numbers are five times wider than what goes in and out. */
+    private static Tensor inParts(Tensor x, UnaryOperator<Tensor> work) {
+        int words = x.dim(1);
+        if (words <= AT_ONCE) {
+            return work.apply(x);
+        }
+        var parts = new Tensor[Math.ceilDiv(words, AT_ONCE)];
+        for (int i = 0; i < parts.length; i++) {
+            parts[i] = work.apply(x.narrow(1, i * AT_ONCE, Math.min(AT_ONCE, words - i * AT_ONCE)));
+        }
+        return Tensor.cat(1, parts);
     }
 
     private Tensor norm(Tensor x, String name) {

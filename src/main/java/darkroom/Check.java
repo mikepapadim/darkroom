@@ -157,7 +157,7 @@ final class Check {
                         for (int i = 0; i < x.length; i++) {
                             x[i] += (levels[step + 1] - levels[step]) * way[i];
                         }
-                        System.out.printf("step %d, %.1f s%n", step + 1, (System.nanoTime() - began) / 1e9);
+                        System.out.printf("step %d, %.1f s, %d MB between the layers%n", step + 1, (System.nanoTime() - began) / 1e9, ai.beestream.jitnn.JitnnRuntime.lastIntermediateBytes() >> 20);
                     }
                     painter.release();
                     ai.beestream.jitnn.JitnnRuntime.reset();
