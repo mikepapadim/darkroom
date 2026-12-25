@@ -54,7 +54,7 @@ final class Weights {
             return Gguf.linear(x, get(name), null);
         }
         if (JitnnRuntime.onMetal()) {
-            Tensor weight = Gguf.dequantize(get(name)).half();
+            Tensor weight = Metal.unpacked(get(name));
             int[] shape = x.shape().dims();
             int last = shape.length - 1;
             Tensor y = Metal.product(x.reshape(x.numel() / shape[last], shape[last]).half(), weight);
