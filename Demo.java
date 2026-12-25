@@ -9,6 +9,7 @@
 //DEPS io.github.beehive-lab:tornado-drivers-cuda:8.3.1-jdk22plus
 //DEPS io.github.beehive-lab:tornado-cublas:8.3.1-jdk22plus
 //DEPS io.github.beehive-lab:tornado-cudnn:8.3.1-jdk22plus
+//DEPS io.github.beehive-lab:tornado-drivers-metal:8.3.1-jdk22plus
 //DEPS ai.beestream:jitnn-core:0.3.0
 //DEPS ai.beestream:jitnn-nn:0.3.0
 //DEPS ai.beestream:jitnn-gguf:0.3.0
@@ -19,6 +20,8 @@
 //SOURCES src/main/java/darkroom/Files.java
 //SOURCES src/main/java/darkroom/Frame.java
 //SOURCES src/main/java/darkroom/Kernels.java
+//SOURCES src/main/java/darkroom/Mac.java
+//SOURCES src/main/java/darkroom/Metal.java
 //SOURCES src/main/java/darkroom/Monitor.java
 //SOURCES src/main/java/darkroom/Needs.java
 //SOURCES src/main/java/darkroom/Painter.java

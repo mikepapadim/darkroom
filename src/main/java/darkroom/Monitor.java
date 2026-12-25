@@ -39,6 +39,12 @@ public class Monitor {
 
     void start(@Observes StartupEvent event) {
         gauge("darkroom.process.memory", "bytes", "Memory of the whole Java process", m -> resident());
+        if (Mac.HERE) { // without the rights of the administrator, macOS does not tell the heat and the power
+            gauge("darkroom.gpu.load", "ratio", "How busy the GPU is, with all programs", m -> Mac.gpu().load());
+            gauge("darkroom.gpu.memory.used", "bytes", "Memory that the GPU uses, for all programs", m -> Mac.gpu().memory());
+            gauge("darkroom.gpu.memory.total", "bytes", "Memory of the computer, which the GPU shares", m -> memoryOfComputer());
+            return;
+        }
         try {
             open();
         } catch (Throwable e) { // the page then leaves the GPU out
@@ -107,8 +113,15 @@ public class Monitor {
         }
     }
 
-    /** What Linux says the process holds, inside and outside of the Java heap. */
+    private static double memoryOfComputer() {
+        return ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getTotalMemorySize();
+    }
+
+    /** What Linux or macOS says the process holds, inside and outside of the Java heap. */
     private static double resident() {
+        if (Mac.HERE) {
+            return Mac.resident();
+        }
         try {
             for (String line : java.nio.file.Files.readAllLines(Path.of("/proc/self/status"))) {
                 if (line.startsWith("VmRSS:")) {

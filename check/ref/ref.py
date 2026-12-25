@@ -9,7 +9,7 @@ cmd=sys.argv[1]
 if cmd=='text':
     from transformers import AutoTokenizer, AutoModelForCausalLM
     d=os.path.expanduser('~/.langchain4j/models/unsloth_Qwen3-4B-GGUF'); f='Qwen3-4B-Q4_K_M.gguf'
-    tk=AutoTokenizer.from_pretrained(W+'ref/tok'); m=AutoModelForCausalLM.from_pretrained(d,gguf_file=f,dtype=torch.float32); m.model.layers=m.model.layers[:28]
+    tk=AutoTokenizer.from_pretrained(W+'ref/tok'); m=AutoModelForCausalLM.from_pretrained(d,gguf_file=f,dtype=torch.float32,device_map='cpu'); m.model.layers=m.model.layers[:28]
     e=K._get_qwen3_prompt_embeds(m,tk,P); save('prompt.bin',e); print(e.shape,e.std())
     ids=tk(tk.apply_chat_template([{'role':'user','content':P}],tokenize=False,add_generation_prompt=True,enable_thinking=False))['input_ids']; open(O+'ids.txt','w').write(' '.join(map(str,ids)))
 if cmd in ('look','change','wide'):

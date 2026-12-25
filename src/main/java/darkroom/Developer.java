@@ -85,6 +85,9 @@ final class Developer {
         }
         int h = rows * 2;
         int w = cols * 2;
+        if (JitnnRuntime.onMetal()) {
+            return onMetal(points, h, w);
+        }
         float[] x = Grad.inference(() -> {
             Tensor p = conv(conv(Tensor.of(points, 1, 32, h, w), "post_quant_conv", 0), "decoder.conv_in", 1);
             p = attention(residual(p, "decoder.mid_block.resnets.0."), "decoder.mid_block.attentions.0.");
@@ -136,6 +139,86 @@ final class Developer {
         } finally {
             kept.values().forEach(Tensor::release);
         }
+    }
+
+    /** The whole decoder on a Mac, in 16 bits. The channels of a point lie beside each other there: [1, rows, cols, channels]. */
+    private float[] onMetal(float[] points, int h, int w) {
+        var kept = new HashMap<String, Tensor>();
+        try {
+            return Grad.inference(() -> {
+                Tensor x = Tensor.of(points, 1, 32, h, w).permute(0, 2, 3, 1).half();
+                x = metalConv(Metal.enlarge(metalConv(x, "post_quant_conv", kept), 1), "decoder.conv_in", kept);
+                x = metalResidual(x, "decoder.mid_block.resnets.0.", kept);
+                x = metalAttention(x, "decoder.mid_block.attentions.0.", kept);
+                x = metalResidual(x, "decoder.mid_block.resnets.1.", kept);
+                for (int block = 0; block < 4; block++) {
+                    String at = "decoder.up_blocks." + block + ".";
+                    for (int i = 0; i < 3; i++) {
+                        x = metalResidual(x, at + "resnets." + i + ".", kept);
+                    }
+                    if (block < 3) {
+                        x = metalConv(Metal.enlarge(x, 2), at + "upsamplers.0.conv", kept);
+                    }
+                }
+                x = metalConv(metalNorm(x, "decoder.conv_norm_out", true, 1, kept), "decoder.conv_out", kept);
+                return x.to(DType.F32).narrow(3, 0, 3).permute(0, 3, 1, 2);
+            }).toFloatArray();
+        } finally {
+            kept.values().forEach(Tensor::release);
+        }
+    }
+
+    private Tensor metalResidual(Tensor x, String at, Map<String, Tensor> kept) {
+        Tensor y = metalConv(metalNorm(x, at + "norm1", true, 1, kept), at + "conv1", kept);
+        y = metalConv(metalNorm(y, at + "norm2", true, 1, kept), at + "conv2", kept);
+        return halfSum(y, weights.containsKey(at + "conv_shortcut.weight") ? metalConv(x, at + "conv_shortcut", kept) : x);
+    }
+
+    private Tensor metalNorm(Tensor x, String name, boolean silu, int border, Map<String, Tensor> kept) {
+        return Metal.norm(x, keep(name + ".weight", kept), keep(name + ".bias", kept), silu, border);
+    }
+
+    /** A 3 x 3 convolution expects the border already. */
+    private Tensor metalConv(Tensor x, String name, Map<String, Tensor> kept) {
+        Weight w = weights.get(name + ".weight");
+        int out = Math.ceilDiv(w.dims()[0], 64) * 64;
+        int in = w.dims()[1];
+        int places = w.dims()[2] * w.dims()[3];
+        Tensor weight = kept.computeIfAbsent(name + ".weight", _ -> {
+            float[] turned = new float[out * places * in]; // from [out, in, places]
+            IntStream.range(0, w.dims()[0]).parallel().forEach(o -> {
+                for (int i = 0; i < in; i++) {
+                    for (int p = 0; p < places; p++) {
+                        turned[(o * places + p) * in + i] = w.values()[(o * in + i) * places + p];
+                    }
+                }
+            });
+            return Tensor.persistentHalf(turned, new int[] {out, places, in});
+        });
+        Tensor bias = kept.computeIfAbsent(name + ".bias", n -> Tensor.persistent(Tensor.of(java.util.Arrays.copyOf(weights.get(n).values(), out), out)));
+        return Metal.convolution(x, weight, bias, w.dims()[2]);
+    }
+
+    private Tensor metalAttention(Tensor x, String at, Map<String, Tensor> kept) {
+        int c = x.dim(3);
+        int points = x.dim(1) * x.dim(2);
+        Tensor h = metalNorm(x, at + "group_norm", false, 0, kept).reshape(points, c);
+        Tensor q = metalLinear(h, at + "to_q", kept);
+        Tensor k = metalLinear(h, at + "to_k", kept).half();
+        Tensor v = metalLinear(h, at + "to_v", kept).permute(1, 0).half();
+        var parts = new Tensor[Math.ceilDiv(points, LOOKING)];
+        for (int i = 0; i < parts.length; i++) {
+            Tensor scores = Metal.product(q.narrow(0, i * LOOKING, Math.min(LOOKING, points - i * LOOKING)).half(), k).mul((float) (1 / Math.sqrt(c)));
+            // the shares are too small for 16 bits as they are
+            parts[i] = Metal.product(scores.softmax().mul(1024).half(), v).mul(1 / 1024f);
+        }
+        Tensor seen = parts.length == 1 ? parts[0] : Tensor.cat(0, parts);
+        return halfSum(x, metalLinear(seen.half(), at + "to_out.0", kept).half().reshape(x.shape().dims()));
+    }
+
+    private Tensor metalLinear(Tensor x, String name, Map<String, Tensor> kept) {
+        Weight w = weights.get(name + ".weight");
+        return Metal.product(x, kept.computeIfAbsent(name + ".weight", _ -> Tensor.persistentHalf(w.values(), w.dims()))).add(keep(name + ".bias", kept));
     }
 
     private Tensor halfNorm(Tensor x, String name, Map<String, Tensor> kept) {

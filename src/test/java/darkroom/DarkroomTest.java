@@ -115,6 +115,14 @@ class DarkroomTest {
     }
 
     @Test
+    void readsTheGpuOfAMac() {
+        var gpu = Mac.gpu("\"PerformanceStatistics\" = {\"Alloc system memory\"=2784673792,\"Tiler Utilization %\"=4,\"Device Utilization %\"=37,\"In use system memory (driver)\"=0,\"In use system memory\"=930775040}");
+        assertEquals(0.37, gpu.load(), 1e-9);
+        assertEquals(930775040, gpu.memory());
+        assertTrue(Double.isNaN(Mac.gpu("").load()) && Double.isNaN(Mac.gpu("").memory()));
+    }
+
+    @Test
     void onlyTakesNamesOfPictures() {
         assertTrue(Studio.named("1798137014535-4.png"));
         assertFalse(Studio.named("../1798137014535-4.png"));
