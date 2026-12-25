@@ -53,7 +53,7 @@ final class Metal {
         FloatArray sin = e.f32(n.in(4));
         var byHead = new HalfFloatArray[3];
         for (int i = 0; i < 3; i++) {
-            int turn = i < 2 ? 1 : 0;
+            int turn = i < 2 ? n.iattr[0] : 0;
             FloatArray from = e.f32(n.in(i));
             HalfFloatArray to = e.sharedScratchF16("darkroomMetalByHead" + i, numbers);
             byHead[i] = to;
@@ -127,15 +127,23 @@ final class Metal {
                 e.task(Emitter.blocks1D(Emitter.ceilDiv(runs, 8) * (out / 64), THREADS), (g, id) -> g.task(id, Metal::convolution, e.context(), x, weight, bias, y, rows, cols, channels, in, out, size));
             }).build();
 
+    /** Rows that {@link #product} needs. */
+    static final int FEWEST = 64;
+
     static Tensor product(Tensor x, Tensor weight) {
-        if (x.dim(0) < 64 || weight.dim(0) < 64 || x.dim(1) % 16 != 0) {
+        if (x.dim(0) < FEWEST || weight.dim(0) < 64 || x.dim(1) % 16 != 0) {
             throw new IllegalArgumentException("no Metal product for " + x.shape() + " and " + weight.shape());
         }
         return PRODUCT.apply(x, weight);
     }
 
     static Tensor attention(Tensor q, Tensor k, Tensor v, Tensor cos, Tensor sin) {
-        return ATTENTION.apply(q, k, v, cos, sin);
+        return ATTENTION.apply(new int[] {1}, new float[0], q, k, v, cos, sin);
+    }
+
+    /** The same, but a number is turned with the one 64 places away. */
+    static Tensor attentionInHalves(Tensor q, Tensor k, Tensor v, Tensor cos, Tensor sin) {
+        return ATTENTION.apply(new int[] {64}, new float[0], q, k, v, cos, sin);
     }
 
     static Tensor gated(Tensor x) {
@@ -236,9 +244,9 @@ final class Metal {
             if (word < words) {
                 int at = (word * heads + head) * 128 + c;
                 value = x.get(at);
-                if (turn == 1) {
-                    int angle = word * 64 + c / 2;
-                    value = c % 2 == 0 ? value * cos.get(angle) - x.get(at + 1) * sin.get(angle) : x.get(at - 1) * sin.get(angle) + value * cos.get(angle);
+                if (turn > 0) {
+                    int angle = word * 64 + (turn == 1 ? c / 2 : c % 64);
+                    value = c / turn % 2 == 0 ? value * cos.get(angle) - x.get(at + turn) * sin.get(angle) : x.get(at - turn) * sin.get(angle) + value * cos.get(angle);
                 }
             }
             y.set(i, new HalfFloat(value));
