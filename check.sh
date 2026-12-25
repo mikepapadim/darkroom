@@ -7,6 +7,7 @@
 #   check/weights: klein-q4km.gguf and vae.safetensors, the files of ~/.cache/darkroom under these names
 #   check/ref/tok, cfg and vae: the tokenizer, and the config.json of transformer and vae, from black-forest-labs/FLUX.2-klein-4B
 #   refenv/bin/python ref/ref.py text, then look, then change, then develop, then wide
+# On the GPU of a Mac: BACKEND=tornado OPT='-Djitnn.native=off -Dtornado.device.memory=6GB' ./check.sh ...
 cd "$(dirname "$0")" || exit 1
 [ "${BACKEND:-cpu}" = cpu ] && export CUDA_VISIBLE_DEVICES=
 exec nice java -Xmx30g -XX:MaxDirectMemorySize=30g --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED \

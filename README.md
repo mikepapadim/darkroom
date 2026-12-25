@@ -9,7 +9,7 @@ on your own GPU.
 jbang darkroom@mikepapadim
 ```
 
-On Linux with an NVIDIA GPU of 8 GB; [what else it needs](#run-it).
+On Linux with an NVIDIA GPU of 8 GB, or on a Mac with an Apple chip; [what else it needs](#run-it).
 
 ![Four drafts of a purple tornado rising from a coffee cup develop in red darkroom light. One is printed large, then a sentence turns it into a stormy night with lightning. Beside it, the page shows which library works, and live numbers from Quarkus](media/java-tornado.gif)
 
@@ -19,7 +19,7 @@ bright lightning in the sky" in 27.2 s, on an RTX 3070. [An older one](media/dar
 Four neural networks run in one Java process: three on the GPU, and one on the CPU. No Python, no cloud:
 
 - **[jitNN](https://github.com/beestream-ai/jitNN)** runs the three networks of FLUX.2 klein 4B: one reads your words, one paints, one develops the pixels.
-- **[TornadoVM](https://github.com/beehive-lab/TornadoVM)** compiles the Java kernels under it for the GPU, and calls cuBLAS.
+- **[TornadoVM](https://github.com/beehive-lab/TornadoVM)** compiles the Java kernels under it for the GPU, to CUDA or to Metal, and calls cuBLAS on NVIDIA.
 - **[jinfer](https://github.com/qxoticai/qxotic)** runs a language model on the CPU, which turns a short idea into a description.
 - **[Quarkus](https://quarkus.io)** puts it on a page, with a live monitor of the GPU, the CPU and Java.
 
@@ -85,12 +85,15 @@ Then open http://localhost:8104. The first start looks whether this computer has
 first description downloads another 2.7 GB. A download goes on where it was when the connection breaks. If port 8104 is taken: `PORT=8105 jbang darkroom@mikepapadim`. TornadoVM comes from Maven Central;
 there is no SDK to install. Without JBang: clone this repository and use `./run.sh`, with JDK 25, or one of the [two faster ways to start](#start-faster).
 
-You need Linux x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held up to 15 GB here. A picture of 1024 x 1024
-takes up to 7 GB of the GPU, so close what else uses it; Darkroom waits up to a minute for room. Smaller pictures need less. This has only been run on an RTX 3070 so far. There is no Mac version yet.
+**On Linux** you need x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held up to 15 GB here. A picture of 1024 x 1024
+takes up to 7 GB of the GPU, so close what else uses it; Darkroom waits up to a minute for room. Smaller pictures need less. This has only been run on an RTX 3070 so far.
+
+**On a Mac** you need an Apple chip, and nothing to install besides JBang, or JDK 25 for `./run.sh`. The GPU shares the memory of the computer: Java held 16 to 21 GB of it here.
+This has only been run on an M3 Pro with 36 GB so far, on macOS 26.
 
 The page has a monitor with the load, memory and power of the GPU, the load of the CPU, and the memory of Java. Its numbers come from
 [Quarkus](https://quarkus.io/guides/telemetry-micrometer) at `/q/metrics`, in the Prometheus format, with the time of each step as `darkroom_step_seconds`.
-The GPU's numbers count all programs; Java reads them from NVIDIA's library, which comes with the driver.
+The GPU's numbers count all programs; Java reads them from NVIDIA's library, which comes with the driver, or asks macOS, which does not tell the heat and the power.
 
 `PORT` changes the port, `GPU_MEMORY` (6GB) how much of the GPU Java may use, and `DARKROOM_FOLDER` where the networks are.
 The server listens on localhost only. Pictures are saved in `~/Pictures/darkroom/made`, with their patches in a folder beside them (2 MB each), for later changes.
@@ -112,7 +115,7 @@ pictures took 22.4 and 19.0 s native, and 22.6 and 19.0 s on the JVM. That time 
 shapes, drafts, a change and a large print.
 
 - `./run.sh leyden` starts Darkroom once more after a build, to learn what it loads. It needs JDK 25 or newer, and learns again when the JDK changes.
-- `./run.sh native` needs GraalVM 25.0.4 or newer in `GRAALVM_HOME`, gcc, and about 5 GB of memory for a build of a minute on 24 cores. To take the program elsewhere, copy
+- `./run.sh native` works on Linux only so far. It needs GraalVM 25.0.4 or newer in `GRAALVM_HOME`, gcc, and about 5 GB of memory for a build of a minute on 24 cores. To take the program elsewhere, copy
   `target/darkroom-1.0.0-runner` with the `.so` files beside it. The driver, the CUDA toolkit and cuDNN are still needed there.
 
 ## Try
@@ -137,6 +140,9 @@ A picture is a grid of patches of 16 x 16 pixels, with 128 numbers each. It star
 
 The three do not fit into 8 GB together, so they take turns.
 
+On a Mac there is no cuBLAS or cuDNN. There, [`Metal`](src/main/java/darkroom/Metal.java) has the matrix product, attention, the norm and the convolution, in Java too:
+TornadoVM turns the 8 x 8 matrices of `KernelContext` into those that Apple's GPUs multiply in one instruction.
+
 ## Is it right?
 
 The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](check.sh) compares the Java networks with the
@@ -152,6 +158,15 @@ The weights are those of the published model, in 4 bits (GGUF). [`check.sh`](che
 | Pixels | 1.000000 | 0.00041 |
 
 The painter multiplies in BF16, the type the model was published in, and the library in FP32. With `-Dproducts=F32`, the patches are at 0.999982 and 0.00599.
+
+| On an M3 Pro | Cosine | Relative error |
+|---|---:|---:|
+| Words, after 27 layers | 1.000000 | 0.00012 |
+| Patches, after all four steps | 0.999992 | 0.00397 |
+| First step of a change | 0.999999 | 0.00124 |
+| First step of a wide picture, from an earlier one of another size | 0.999998 | 0.00212 |
+| Pixels of a wide picture | 1.000000 | 0.00035 |
+| Pixels | 1.000000 | 0.00033 |
 
 ## How fast?
 
@@ -170,6 +185,18 @@ The first version took 41 s. Two changes made the difference:
 
 The networks stay in the memory of the host between pictures. Copying the painter's 2.6 GB to the GPU takes about 2 s of each picture on this computer, whose
 PCIe link was found to run at generation 1 instead of 4; it should be quicker elsewhere.
+
+| 1024 x 1024 on an M3 Pro | |
+|---|---:|
+| Whole picture: the first, and two more later | 43.9, 42.4 and 42.6 s |
+| One step of the painter, warm | 8.8 s |
+| Developing, warm | 2.9 s |
+| Wide picture, 1344 x 768 | 40.6 s |
+| Four drafts of 512 x 512, and a large print of one | 53.7 and 54.8 s |
+| A change | 93.5 s |
+| A description, on the CPU | 3.4 s, and 8.7 s while the GPU painted |
+
+With jitNN's own Metal kernels, a step of the painter took 39 s and developing 14 s. "Stop" waits for the step it is at, here up to 10 s, and longer for a change.
 
 ## Please note
 

@@ -17,8 +17,10 @@ build() { # <what it makes> <options of Maven...>
 }
 
 java=${JAVA_HOME:+$JAVA_HOME/bin/}java
+device=cuda
+[ "$(uname)" = Darwin ] && device=metal
 options=(-Xmx12g -XX:MaxDirectMemorySize=24g --enable-native-access=ALL-UNNAMED --add-modules=jdk.incubator.vector
-    -XX:+UnlockExperimentalVMOptions -XX:-EnableJVMCI -Djitnn.backend=tornado -Djitnn.device=cuda)
+    -XX:+UnlockExperimentalVMOptions -XX:-EnableJVMCI -Djitnn.backend=tornado -Djitnn.device=$device)
 
 case ${1:-jvm} in
 jvm)
@@ -47,6 +49,7 @@ leyden)
     exec "$java" "${options[@]}" -XX:AOTCache=app.aot ${JAVA_OPTS:-} -jar quarkus-run.jar
     ;;
 native)
+    [ $device = cuda ] || { echo "The native image is only for Linux so far. On a Mac, use ./run.sh or ./run.sh leyden" >&2; exit 1; }
     build target/darkroom-1.0.0-runner -Dnative
     exec target/darkroom-1.0.0-runner -Djitnn.backend=tornado -Djitnn.device=cuda ${JAVA_OPTS:-}
     ;;

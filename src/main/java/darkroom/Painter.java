@@ -12,6 +12,7 @@ import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
+import ai.beestream.jitnn.JitnnRuntime;
 import ai.beestream.jitnn.Tensor;
 
 /**
@@ -140,6 +141,9 @@ final class Painter {
     }
 
     private static Tensor attention(Tensor q, Tensor k, Tensor v, Tensor[] turn) {
+        if (JitnnRuntime.onMetal()) {
+            return Metal.attention(q, k, v, turn[0], turn[1]).reshape(1, q.dim(1), WIDTH);
+        }
         Tensor turnedQ = turned(q, turn);
         Tensor turnedK = turned(k, turn);
         // in 16 bits, attention runs on the tensor cores: 18 s of a step of 20 s went here
@@ -154,6 +158,9 @@ final class Painter {
     }
 
     private static Tensor gated(Tensor x) {
+        if (JitnnRuntime.onMetal()) {
+            return Metal.gated(x);
+        }
         Tensor[] halves = x.chunk(2, 2);
         return halves[0].silu().mul(halves[1]);
     }
