@@ -8,6 +8,7 @@ import java.util.Map;
 
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
+import ai.beestream.jitnn.JitnnRuntime;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.gguf.GgufFile;
 import ai.beestream.jitnn.ops.Gguf;
@@ -49,6 +50,14 @@ final class Weights {
 
     /** The product with a packed weight. */
     Tensor linear(Tensor x, String name) {
+        if (JitnnRuntime.onMetal()) {
+            Tensor weight = Gguf.dequantize(get(name)).half();
+            int[] shape = x.shape().dims();
+            int last = shape.length - 1;
+            Tensor y = Metal.product(x.reshape(x.numel() / shape[last], shape[last]).half(), weight);
+            shape[last] = weight.dim(0);
+            return y.reshape(shape);
+        }
         if (!UNPACKED) {
             if (products == DType.F32) {
                 return Gguf.linear(x, get(name), null);

@@ -19,8 +19,11 @@ final class Needs {
     static String missing() {
         String system = System.getProperty("os.name");
         String chip = System.getProperty("os.arch");
+        if (Mac.HERE) {
+            return chip.equals("aarch64") ? "" : "Darkroom needs a Mac with an Apple chip (M1 or newer), and a Java for it; this Java is for " + chip + ".";
+        }
         if (!system.equals("Linux") || !chip.equals("amd64")) {
-            return "Darkroom only runs on Linux with an x86-64 processor so far; this is " + system + " on " + chip + ".";
+            return "Darkroom only runs on Linux with an x86-64 processor and on Macs with an Apple chip so far; this is " + system + " on " + chip + ".";
         }
         if (cards() < 1) {
             return "Darkroom needs an NVIDIA GPU with 8 GB of memory, and found none. If there is one, install NVIDIA's driver, and check that the command nvidia-smi shows it.";
