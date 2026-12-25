@@ -14,6 +14,7 @@ final class Check {
     private static final Path NUMBERS = FOLDER.resolve("ref/num");
     private static final int SIDE = 16;
     private static final Frame SQUARE = new Frame(SIDE, SIDE);
+    private static final Path MOSS = Path.of(System.getProperty("user.home"), ".cache/darkroom");
     private static Painter kept;
 
     public static void main(String[] args) throws Exception {
@@ -97,6 +98,81 @@ final class Check {
                 case "develop" -> {
                     float[] mine = new Developer(Files.DEVELOPER.path()).develop(numbers("clean.bin"), SIDE, SIDE);
                     compare("pixels", mine, numbers("pixels.bin"), 0, mine.length);
+                }
+                case "moss-text" -> {
+                    try (var reader = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf"))) {
+                        String prompt = "A red fox standing in heavy rain on a mossy forest path at dusk";
+                        int[] ids = reader.numbers(prompt);
+                        System.out.println("same words: " + String.join(" ", java.util.Arrays.stream(ids).mapToObj(String::valueOf).toList()).equals(java.nio.file.Files.readString(NUMBERS.resolve("moss/ids.txt")).strip()));
+                        long began = System.nanoTime();
+                        float[] mine = reader.read(ids);
+                        System.out.printf("%d words in %.0f ms%n", ids.length, (System.nanoTime() - began) / 1e6);
+                        compare("words", mine, numbers("moss/prompt.bin"), 0, mine.length);
+                        for (int word = 0; word < ids.length; word += 6) {
+                            compare("word " + word, mine, numbers("moss/prompt.bin"), word * MossReader.WIDTH, (word + 1) * MossReader.WIDTH);
+                        }
+                    }
+                }
+                case "moss-look", "moss-paint" -> {
+                    var painter = new MossPainter(MOSS.resolve("MOSS-Image-SFT-Q4_K_M.gguf"), MOSS.resolve("moss_image_sft_4step_v2.0.safetensors"));
+                    float[] words = numbers("moss/prompt.bin");
+                    Tensor prompt = Tensor.of(words, 1, words.length / MossReader.WIDTH, MossReader.WIDTH);
+                    float[] levels = MossPainter.levels(4);
+                    System.out.println("levels " + java.util.Arrays.toString(levels));
+                    float[] x = numbers("moss/noise.bin");
+                    for (int step = 0; step < (part.equals("moss-look") ? 1 : 4); step++) {
+                        long began = System.nanoTime();
+                        float[] way = painter.look(Tensor.of(x, 1, SIDE * SIDE, 128), SQUARE, prompt, levels[step]).toFloatArray();
+                        System.out.printf("step %d: %.0f ms%n", step + 1, (System.nanoTime() - began) / 1e6);
+                        if (step == 0) {
+                            compare("first look", way, numbers("moss/look.bin"), 0, way.length);
+                        }
+                        for (int i = 0; i < x.length; i++) {
+                            x[i] += (levels[step + 1] - levels[step]) * way[i];
+                        }
+                    }
+                    if (part.equals("moss-paint")) {
+                        compare("clean picture", x, numbers("moss/clean.bin"), 0, x.length);
+                    }
+                }
+                case "moss-picture" -> { // a whole picture from a prompt, as the app would make it: -Dprompt, -Dsize, -Dshape, -Dseed, -Dout
+                    long began = System.nanoTime();
+                    float[] words;
+                    try (var reader = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf"))) {
+                        words = reader.read(System.getProperty("prompt"));
+                    }
+                    System.out.printf("%d words read, %.1f s%n", words.length / MossReader.WIDTH, (System.nanoTime() - began) / 1e9);
+                    began = System.nanoTime();
+                    var painter = new MossPainter(MOSS.resolve("MOSS-Image-SFT-Q4_K_M.gguf"), MOSS.resolve("moss_image_sft_4step_v2.0.safetensors"));
+                    Tensor prompt = Tensor.of(words, 1, words.length / MossReader.WIDTH, MossReader.WIDTH);
+                    var frame = Frame.of(Integer.getInteger("size", 1024), System.getProperty("shape", "square"));
+                    var random = new java.util.Random(Long.getLong("seed", 1));
+                    float[] x = new float[frame.patches() * 128];
+                    for (int i = 0; i < x.length; i++) {
+                        x[i] = (float) random.nextGaussian();
+                    }
+                    float[] levels = MossPainter.levels(4);
+                    for (int step = 0; step < 4; step++) {
+                        float[] way = painter.look(Tensor.of(x, 1, frame.patches(), 128), frame, prompt, levels[step]).toFloatArray();
+                        for (int i = 0; i < x.length; i++) {
+                            x[i] += (levels[step + 1] - levels[step]) * way[i];
+                        }
+                        System.out.printf("step %d, %.1f s%n", step + 1, (System.nanoTime() - began) / 1e9);
+                    }
+                    painter.release();
+                    ai.beestream.jitnn.JitnnRuntime.reset();
+                    float[] pixels = new Developer(Files.DEVELOPER.path()).develop(x, frame.rows(), frame.cols());
+                    int wide = frame.cols() * 16, high = frame.rows() * 16;
+                    var image = new java.awt.image.BufferedImage(wide, high, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                    for (int i = 0; i < wide * high; i++) {
+                        int rgb = 0;
+                        for (int c = 0; c < 3; c++) {
+                            rgb = rgb << 8 | Math.clamp(Math.round((pixels[c * wide * high + i] + 1) * 127.5f), 0, 255);
+                        }
+                        image.setRGB(i % wide, i / wide, rgb);
+                    }
+                    javax.imageio.ImageIO.write(image, "png", new java.io.File(System.getProperty("out", "target/moss.png")));
+                    System.out.printf("developed, %.1f s%n", (System.nanoTime() - began) / 1e9);
                 }
                 default -> throw new IllegalArgumentException(part);
             }
