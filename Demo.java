@@ -23,6 +23,8 @@
 //SOURCES src/main/java/darkroom/Mac.java
 //SOURCES src/main/java/darkroom/Metal.java
 //SOURCES src/main/java/darkroom/Monitor.java
+//SOURCES src/main/java/darkroom/MossPainter.java
+//SOURCES src/main/java/darkroom/MossReader.java
 //SOURCES src/main/java/darkroom/Needs.java
 //SOURCES src/main/java/darkroom/Painter.java
 //SOURCES src/main/java/darkroom/Preview.java

@@ -9,6 +9,9 @@ Networks, downloaded when the demo runs
 FLUX.2 klein 4B, Black Forest Labs, Apache License 2.0; GGUF version of the transformer by Unsloth
 Qwen3 4B, Alibaba Cloud, Apache License 2.0; GGUF version by Unsloth
 Qwen3.5 4B, Alibaba Cloud, Apache License 2.0; GGUF version by Unsloth
+MOSS-Image-SFT, OpenMOSS Team, Apache License 2.0; GGUF version by Unsloth. The order of its layers in MossPainter.java follows the publishers' pipeline
+MOSS-Image-SFT 4 steps (LoRA), akhaliq, Apache License 2.0
+Qwen3.5 9B, Alibaba Cloud, Apache License 2.0; GGUF version by Unsloth
 
 src/main/resources/preview.txt was fitted with the encoder of FLUX.2 klein 4B on eight pictures made with that model.
 

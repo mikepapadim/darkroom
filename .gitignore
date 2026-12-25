@@ -6,6 +6,8 @@ check/out/
 check/ref/*
 !check/ref/ref.py
 !check/ref/preview.py
+!check/ref/moss.py
+!check/ref/mossnames.py
 gpu.log
 app.log
 trial

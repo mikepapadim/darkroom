@@ -65,13 +65,14 @@ public class Studio {
      * @param from   an earlier picture to change
      * @param larger whether to print that picture again at 1024 x 1024, with its own words
      * @param count  how many drafts to make, with seeds that follow each other
+     * @param painter "moss" for MOSS-Image, anything else for FLUX.2; only FLUX.2 can change or enlarge a picture, also those of MOSS-Image
      * @param id     any text that is new for each order, to stop it by
      */
-    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String id) {
+    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, String id) {
     }
 
     /** What the thread of the GPU does for an order. */
-    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, String id) {
+    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, boolean moss, String id) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -170,8 +171,9 @@ public class Studio {
         }
         String prompt = words;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
+        boolean moss = "moss".equals(order.painter()) && earlier == null;
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
-        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, order.id());
+        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id());
         if (!status.ready()) {
             return Multi.createFrom().item(problem("The networks are not here yet."));
         }
@@ -182,6 +184,10 @@ public class Studio {
             return Multi.createFrom().item(problem("Darkroom does not make sexual pictures."));
         }
         return Multi.createFrom().<News>emitter(emitter -> {
+            if (moss && !Files.TO_PAINT_WITH_MOSS.stream().allMatch(Files::there)) {
+                Thread.ofPlatform().name("moss").daemon().start(() -> fetchMoss(job, emitter));
+                return;
+            }
             if (waiting.getAndIncrement() > 0) {
                 emitter.emit(new News("Waiting for the picture before", 0, 0, null, null, seed, null));
             }
@@ -227,6 +233,31 @@ public class Studio {
         });
     }
 
+    /** The second painter comes when it is first chosen. The other one can work meanwhile. */
+    private void fetchMoss(Job job, io.smallrye.mutiny.subscription.MultiEmitter<? super News> emitter) {
+        try {
+            long all = Files.TO_PAINT_WITH_MOSS.stream().mapToLong(Files::size).sum();
+            long[] done = {0};
+            for (Files file : Files.TO_PAINT_WITH_MOSS) {
+                file.get(part -> {
+                    if (emitter.isCancelled() || job.id() != null && unwanted.contains(job.id())) {
+                        throw new Stopped();
+                    }
+                    emitter.emit(new News(String.format(java.util.Locale.ROOT, "Downloading MOSS-Image, only this once: %.1f of %.1f GB", (done[0] + part * file.size()) / 1e9, all / 1e9), 0, 0, null, null, job.seed(), null));
+                });
+                done[0] += file.size();
+            }
+            emitter.emit(new News("Downloaded", 0, 0, null, null, job.seed(), null));
+        } catch (Stopped e) {
+            unwanted.remove(String.valueOf(job.id()));
+            emitter.emit(new News("Stopped", 0, 0, null, null, job.seed(), null));
+        } catch (Exception e) {
+            LOG.error("No download", e);
+            emitter.emit(problem("The download failed: " + e.getMessage() + ". Try again to continue it."));
+        }
+        emitter.complete();
+    }
+
     @GET
     @jakarta.ws.rs.Path("picture/{name}")
     @Produces("image/png")
@@ -254,14 +285,14 @@ public class Studio {
      * @param from  the picture before this one, if this is a change or a larger print of it
      * @param there whether that picture is still in the gallery
      */
-    public record Story(String words, long seed, int width, int height, String from, boolean there) {
+    public record Story(String words, long seed, int width, int height, String from, boolean there, boolean moss) {
 
         private static final Pattern FROM = Pattern.compile("(.*) \\(a (?:change|larger print) of ([0-9a-z-]+\\.png)\\)", Pattern.DOTALL);
 
         static Story of(Print.Made made) {
             var from = FROM.matcher(made.words());
-            return from.matches() ? new Story(from.group(1), made.seed(), made.frame().width(), made.frame().height(), from.group(2), java.nio.file.Files.exists(GALLERY.resolve(from.group(2))))
-                    : new Story(made.words(), made.seed(), made.frame().width(), made.frame().height(), null, false);
+            return from.matches() ? new Story(from.group(1), made.seed(), made.frame().width(), made.frame().height(), from.group(2), java.nio.file.Files.exists(GALLERY.resolve(from.group(2))), made.moss())
+                    : new Story(made.words(), made.seed(), made.frame().width(), made.frame().height(), null, false, made.moss());
         }
     }
 
@@ -298,6 +329,8 @@ public class Studio {
      */
     private PromptReader reader;
     private Painter painter;
+    private MossReader mossReader;
+    private MossPainter mossPainter;
     private Developer developer;
 
     /** The orders that the page no longer wants. Their work ends at the next thing it has to tell. */
@@ -316,6 +349,14 @@ public class Studio {
         unwanted.add(id);
     }
 
+    /** Two painters and their readers would fill 21 GB of the host's memory, so the one that is not wanted leaves. */
+    private void only(boolean moss) {
+        if (moss ? painter != null || reader != null : mossPainter != null || mossReader != null) {
+            forget();
+            System.gc(); // the weights lie outside the heap, and go when the collector finds that nobody holds them
+        }
+    }
+
     /** After a failure, everything starts afresh. */
     private void forget() {
         if (reader != null) {
@@ -324,6 +365,11 @@ public class Studio {
         if (painter != null) {
             painter.release();
         }
+        if (mossPainter != null) {
+            mossPainter.release();
+        }
+        mossReader = null;
+        mossPainter = null;
         reader = null;
         painter = null;
         developer = null;
@@ -390,13 +436,17 @@ public class Studio {
 
     private void work(Job job, Consumer<News> tell) throws IOException {
         long start = System.nanoTime();
+        only(job.moss());
         float[] read = read(job, tell);
         long began = System.nanoTime();
         tell.accept(new News("Painting", 0, since(start), null, null, job.seed(), null));
-        if (painter == null) {
+        if (job.moss() && mossPainter == null) {
+            mossPainter = new MossPainter(Files.MOSS.path(), Files.MOSS_STEPS.path());
+        } else if (!job.moss() && painter == null) {
             painter = new Painter(Files.PAINTER.path());
         }
-        Tensor words = Tensor.persistent(Tensor.of(read, 1, PromptReader.LENGTH, read.length / PromptReader.LENGTH));
+        int length = job.moss() ? read.length / MossReader.WIDTH : PromptReader.LENGTH;
+        Tensor words = Tensor.persistent(Tensor.of(read, 1, length, read.length / length));
         Tensor before = job.earlier() == null ? null : Tensor.persistent(Tensor.of(job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
         var painted = new float[job.count()][];
         try {
@@ -423,7 +473,7 @@ public class Studio {
             JitnnRuntime.reset();
             String name = System.currentTimeMillis() + "-" + seed + ".png";
             String from = job.from() == null ? "" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
-            Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed);
+            Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed, job.moss());
             keep(painted[draft], name);
             // "add a second moon" must not add a third one to the larger print
             java.nio.file.Files.writeString(wordsOf(name), job.from() == null || job.larger() ? job.prompt() : SAME);
@@ -435,20 +485,28 @@ public class Studio {
 
     /** What the network has in mind after reading the words. */
     private float[] read(Job job, Consumer<News> tell) throws IOException {
-        float[] read = prompts.get(job.prompt());
+        String key = (job.moss() ? "moss " : "flux ") + job.prompt();
+        float[] read = prompts.get(key);
         if (read == null) {
             long began = System.nanoTime();
             tell.accept(new News("Reading your words", 0, 0, null, null, job.seed(), null));
-            if (reader == null) {
-                reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+            if (job.moss()) {
+                if (mossReader == null) {
+                    mossReader = new MossReader(Files.MOSS_READER.path());
+                }
+                read = mossReader.read(job.prompt());
+            } else {
+                if (reader == null) {
+                    reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+                }
+                read = reader.read(job.prompt()).toFloatArray();
+                JitnnRuntime.reset();
             }
-            read = reader.read(job.prompt()).toFloatArray();
-            JitnnRuntime.reset();
             if (prompts.size() >= 16) {
                 prompts.clear();
             }
-            prompts.put(job.prompt(), read);
-            monitor.took("read", "jitNN", "GPU", System.nanoTime() - began);
+            prompts.put(key, read);
+            monitor.took("read", job.moss() ? "jinfer" : "jitNN", job.moss() ? "CPU" : "GPU", System.nanoTime() - began);
         }
         return read;
     }
@@ -464,9 +522,10 @@ public class Studio {
         for (int i = 0; i < x.length; i++) {
             x[i] = (float) random.nextGaussian();
         }
-        float[] levels = Painter.levels(STEPS, patches);
+        float[] levels = job.moss() ? MossPainter.levels(STEPS) : Painter.levels(STEPS, patches);
         for (int step = 0; step < STEPS; step++) {
-            float[] way = painter.look(Tensor.of(x, 1, patches, Painter.CHANNELS), frame, before, job.before(), words, levels[step]).toFloatArray();
+            Tensor noisy = Tensor.of(x, 1, patches, Painter.CHANNELS);
+            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, job.before(), words, levels[step])).toFloatArray();
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];

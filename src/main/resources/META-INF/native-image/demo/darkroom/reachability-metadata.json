@@ -2,6 +2,10 @@
  "comment": "What the native image must keep besides what Quarkus and jinfer name themselves. Traced with GraalVM's native-image-agent (java -agentlib:native-image-agent=config-output-dir=... on the jar of ./run.sh leyden) while every feature of the page was used, cut down to TornadoVM, jitNN, AWT and darkroom.Kernels, and widened to all kernels of jitNN, since another GPU may take others. A new kernel in darkroom.Kernels may need its TornadoFunctions$Task type here, and a new call through the FFM API its downcall.",
  "reflection": [
   {
+   "type": "com.qxotic.jinfer.models.qwen35.Qwen35$State",
+   "fields": [{"name": "residual"}]
+  },
+  {
    "type": "ai.beestream.jitnn.kernels.AttentionGatherKernels"
   },
   {

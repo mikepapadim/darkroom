@@ -14,7 +14,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.function.DoubleConsumer;
 
-/** What is downloaded once: 5.3 GB of networks, and 2.7 GB for the writer when it is first asked. Every file is pinned by its SHA-256. */
+/** What is downloaded once: 5.3 GB of networks, 2.7 GB for the writer when it is first asked, and 10.1 GB for the second painter when it is first chosen. Every file is pinned by its SHA-256. */
 enum Files {
 
     PAINTER("flux-2-klein-4b-Q4_K_M.gguf", "https://huggingface.co/unsloth/FLUX.2-klein-4B-GGUF/resolve/a09d5bb51ac4000ccd9643d10e9db3ed14200508/flux-2-klein-4b-Q4_K_M.gguf", 2_604_311_104L,
@@ -26,10 +26,19 @@ enum Files {
     READER("Qwen3-4B-Q4_K_M.gguf", "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf", 2_497_281_312L,
             "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"),
     WRITER("Qwen3.5-4B-Q4_K_M.gguf", "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf", 2_740_937_888L,
-            "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4");
+            "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"),
+    MOSS("MOSS-Image-SFT-Q4_K_M.gguf", "https://huggingface.co/unsloth/MOSS-Image-SFT-GGUF/resolve/40d3b35cea314e6069cd09bd5ac9a4005760b3b1/MOSS-Image-SFT-Q4_K_M.gguf", 3_199_422_624L,
+            "8ea25e701e8fd1bcede9117288f4d63702b7f8433d200d50cd6b327e4ee2b7b9"),
+    MOSS_STEPS("moss_image_sft_4step_v2.0.safetensors", "https://huggingface.co/akhaliq/MOSS-Image-SFT-4-steps/resolve/2ded95c37a029360245926fe72e475e30039bbfb/moss_image_sft_4step_v2.0.safetensors", 1_189_176_752,
+            "154c7f1455c3bf9925945c2f1ea2e4f09d0d0c67256081384a094b2b585f913f"),
+    MOSS_READER("Qwen3.5-9B-Q4_K_M.gguf", "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf", 5_680_522_464L,
+            "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8");
 
     /** What a picture needs. */
     static final java.util.List<Files> TO_PAINT = java.util.List.of(PAINTER, DEVELOPER, TOKENIZER, READER);
+
+    /** What the second painter needs besides the {@link #DEVELOPER}. */
+    static final java.util.List<Files> TO_PAINT_WITH_MOSS = java.util.List.of(MOSS, MOSS_STEPS, MOSS_READER);
 
     private static final Path FOLDER = Path.of(System.getenv().getOrDefault("DARKROOM_FOLDER", Path.of(System.getProperty("user.home"), ".cache", "darkroom").toString()));
 
