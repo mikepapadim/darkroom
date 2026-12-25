@@ -50,6 +50,9 @@ final class Weights {
 
     /** The product with a packed weight. */
     Tensor linear(Tensor x, String name) {
+        if (JitnnRuntime.onMetal() && x.numel() / x.dim(-1) < Metal.FEWEST) {
+            return Gguf.linear(x, get(name), null);
+        }
         if (JitnnRuntime.onMetal()) {
             Tensor weight = Gguf.dequantize(get(name)).half();
             int[] shape = x.shape().dims();

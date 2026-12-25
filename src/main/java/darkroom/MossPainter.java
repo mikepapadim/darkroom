@@ -13,6 +13,7 @@ import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
+import ai.beestream.jitnn.JitnnRuntime;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.io.SafeTensors;
 import uk.ac.manchester.tornado.api.types.arrays.ShortArray;
@@ -32,11 +33,17 @@ final class MossPainter {
     private final DType products;
     private final Weights weights;
     private final Map<String, Tensor> steps = new HashMap<>();
+    private final java.util.Set<String> gentle = new java.util.HashSet<>();
 
     /** @param fourSteps the LoRA, or null for the network as it was published */
     MossPainter(Path weights, Path fourSteps) throws IOException {
         this.products = DType.valueOf(System.getProperty("products", "BF16"));
         this.weights = new Weights(weights, products);
+        for (int i = 0; i < LAYERS && JitnnRuntime.onMetal(); i++) { // now, since reading numbers ends a pass that is being recorded
+            if (gentle("layers." + i + ".")) {
+                gentle.add("layers." + i + ".");
+            }
+        }
         if (fourSteps != null) {
             for (var entry : SafeTensors.readHeader(fourSteps).entries().entrySet()) {
                 if (entry.getKey().endsWith(".alpha")) {
@@ -139,11 +146,29 @@ final class MossPainter {
 
     private Tensor attention(Tensor q, Tensor k, Tensor v, String at, Tensor[] turn) {
         int words = q.dim(1);
+        if (JitnnRuntime.onMetal() && words >= Metal.FEWEST && gentle.contains(at)) {
+            return Metal.attentionInHalves(norm(q.reshape(1, words, HEADS, HEAD), at + "q_norm"), norm(k.reshape(1, words, HEADS, HEAD), at + "k_norm"), v.reshape(1, words, HEADS, HEAD), turn[0], turn[1])
+                    .reshape(1, words, WIDTH);
+        }
         Tensor a = turned(norm(q.reshape(1, words, HEADS, HEAD), at + "q_norm"), turn);
         Tensor b = turned(norm(k.reshape(1, words, HEADS, HEAD), at + "k_norm"), turn);
         try (var _ = Autocast.enableHalf()) {
             return F.scaledDotProductAttentionBTHD(a.half(), b.half(), v.reshape(1, words, HEADS, HEAD).half(), null, false, -1).toFloat().reshape(1, words, WIDTH);
         }
+    }
+
+    /**
+     * Whether no score of a word can be so large that its exponential leaves 32 bits, which the attention in {@link Metal} does not guard against.
+     * After their norms, a question and an answer are as long as their weights allow, so the weights tell.
+     */
+    private boolean gentle(String at) {
+        float[] q = weights.get(at + "q_norm.weight").toFloatArray();
+        float[] k = weights.get(at + "k_norm.weight").toFloatArray();
+        float most = 0;
+        for (int i = 0; i < HEAD / 2; i++) {
+            most = Math.max(most, Math.max(Math.abs(q[i]), Math.abs(q[i + HEAD / 2])) * Math.max(Math.abs(k[i]), Math.abs(k[i + HEAD / 2])));
+        }
+        return most * Math.sqrt(HEAD) < 75;
     }
 
     /** The first half of the numbers and the second are turned together, by an angle that depends on where the patch or word is. */
@@ -194,6 +219,10 @@ final class MossPainter {
         Tensor down = steps.get(name + ".lora_down.weight");
         if (down == null) {
             return y;
+        }
+        if (JitnnRuntime.onMetal() && x.dim(1) >= Metal.FEWEST) {
+            Tensor less = Metal.product(x.reshape(x.dim(1), x.dim(2)).half(), down.toFloat().half());
+            return y.add(Metal.product(less.half(), steps.get(name + ".lora_up.weight").toFloat().half()).reshape(1, x.dim(1), y.dim(2)));
         }
         Tensor flat = x.reshape(x.dim(1), x.dim(2)).to(products);
         Tensor more = flat.matmul(down.to(products), false, true).matmul(steps.get(name + ".lora_up.weight").to(products), false, true);
