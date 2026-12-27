@@ -181,7 +181,7 @@ final class Check {
 
     /**
      * A picture that grows to the right: -Dprompt, -Dsize, -Dshape, -Dseed, -Dpieces, -Dout (a name without an end). -Dsees=ab makes it twice from
-     * the same start: a) the painter sees the end of the picture only under noise, b) also clean, as an earlier picture. A start that is there
+     * the same start, and | in the prompt parts the words of the start and of each piece: a) the painter sees the end of the picture only under noise, b) also clean, as an earlier picture. A start that is there
      * already is used again.
      */
     private static void walk() throws IOException {
@@ -190,12 +190,15 @@ final class Check {
         long seed = Long.getLong("seed", 1);
         var frame = Frame.of(Integer.getInteger("size", 512), System.getProperty("shape", "square"));
         var reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
-        float[] read = reader.read(System.getProperty("prompt")).toFloatArray();
+        var read = new java.util.ArrayList<float[]>();
+        for (String words : System.getProperty("prompt").split("\\|")) {
+            read.add(reader.read(words.strip()).toFloatArray());
+        }
         reader.release();
         ai.beestream.jitnn.JitnnRuntime.reset();
         System.out.printf("read, %.1f s%n", (System.nanoTime() - began) / 1e9);
         var painter = painter();
-        Tensor prompt = Tensor.persistent(Tensor.of(read, 1, PromptReader.LENGTH, read.length / PromptReader.LENGTH));
+        var prompts = read.stream().map(r -> Tensor.persistent(Tensor.of(r, 1, PromptReader.LENGTH, r.length / PromptReader.LENGTH))).toList();
         var kept = Path.of(out + "-start.f32");
         float[] start;
         if (java.nio.file.Files.exists(kept)) {
@@ -203,7 +206,7 @@ final class Check {
             start = new float[bytes.remaining()];
             bytes.get(start);
         } else {
-            start = sample(painter, frame, prompt, null, false, seed);
+            start = sample(painter, frame, prompts.getFirst(), null, false, seed);
             var bytes = ByteBuffer.allocate(4 * start.length);
             bytes.asFloatBuffer().put(start);
             java.nio.file.Files.write(kept, bytes.array());
@@ -212,11 +215,11 @@ final class Check {
         var window = Panorama.window(rows);
         int known = Panorama.known(window);
         var windows = new java.util.LinkedHashMap<String, java.util.List<float[]>>();
-        for (String sees : System.getProperty("sees", "b").split("")) {
+        for (String sees : System.getProperty("sees", "a").split("")) {
             float[] all = start;
             var made = new java.util.ArrayList<float[]>();
             for (int piece = 1; piece <= Integer.getInteger("pieces", 1); piece++) {
-                float[] x = sample(painter, window, prompt, Panorama.end(all, rows, known), sees.equals("b"), seed + piece);
+                float[] x = sample(painter, window, prompts.get(Math.min(piece, prompts.size() - 1)), Panorama.end(all, rows, known), sees.equals("b"), seed + piece);
                 made.add(x);
                 all = Panorama.append(all, x, rows, known);
                 System.out.printf("%s, piece %d, %.1f s%n", sees, piece, (System.nanoTime() - began) / 1e9);
