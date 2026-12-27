@@ -1,6 +1,9 @@
 package darkroom;
 
 import java.awt.image.BufferedImage;
+import java.util.List;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * A picture that grows to the right. Each piece is painted in a window: its left part is the end of the picture so far, which the painter
@@ -9,6 +12,22 @@ import java.awt.image.BufferedImage;
 final class Panorama {
 
     static final int PIECES = 8;
+
+    /** Words that tell the light, the weather or the style, not what is to be seen. */
+    private static final Pattern MOOD = Pattern.compile("\\b(\\w*light|lit|sun\\w*|moon|dawn|dusk|night|evening|morning|noon|golden|mist|misty|fog|foggy|rain|rainy|storm\\w*|snow|snowy|winter|summer|autumn|spring|"
+            + "cinematic|photo\\w*|\\d+ ?mm|lens|bokeh|depth of field|colou?rs?|film|painting|watercolou?r|drawing|sketch|illustration|style|detailed|black and white)\\b", Pattern.CASE_INSENSITIVE);
+
+    private static List<String> moods(String words) {
+        return Stream.of(words.split("[,.;]")).map(String::strip).filter(part -> MOOD.matcher(part).find()).toList();
+    }
+
+    /** What to paint next: the new words, in the light and the style of the scene before, unless they name their own. */
+    static String next(String words, String scene) {
+        var parts = moods(scene);
+        // the first part of a description tells what is to be seen, even if it is a cat on the moon
+        var mood = parts.stream().filter(part -> !scene.strip().startsWith(part)).toList();
+        return mood.isEmpty() || !moods(words).isEmpty() ? words : words.replaceAll("[,.\\s]+$", "") + ", " + String.join(", ", mood);
+    }
 
     private Panorama() {
     }

@@ -176,8 +176,9 @@ public class Studio {
                     return Multi.createFrom().item(problem("A panorama can only grow. It is too large to be changed."));
                 }
             }
-            if (walk && words.isEmpty()) {
-                words = scene(order.from());
+            if (walk) {
+                String scene = scene(order.from());
+                words = words.isEmpty() ? scene : Panorama.next(words, scene);
             }
             if (larger && earlier != null && words.isEmpty()) {
                 words = java.nio.file.Files.readString(wordsOf(order.from()));

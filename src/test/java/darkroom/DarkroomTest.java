@@ -149,6 +149,16 @@ class DarkroomTest {
     }
 
     @Test
+    void theLightStaysWhenWalkingOn() {
+        String lake = "A calm mountain lake with a small rowing boat, pine forest on the shore, golden evening light, soft mist, wide landscape photograph";
+        String next = Panorama.next("a castle on a hill.", lake);
+        assertEquals("a castle on a hill, golden evening light, soft mist, wide landscape photograph", next);
+        assertEquals("a waterfall, golden evening light, soft mist, wide landscape photograph", Panorama.next("a waterfall", next));
+        assertEquals("a harbour at night", Panorama.next("a harbour at night", next));
+        assertEquals("a dog", Panorama.next("a dog", "A cat on the moon, a small flag"));
+    }
+
+    @Test
     void panoramasEnd() {
         for (int size : new int[] {256, 512, 768, 1024}) {
             for (String shape : new String[] {"wide", "tall", "square"}) {
