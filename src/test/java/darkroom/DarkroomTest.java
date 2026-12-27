@@ -133,4 +133,60 @@ class DarkroomTest {
     void mossStartsFromPureNoiseAndEndsClean() {
         org.junit.jupiter.api.Assertions.assertArrayEquals(new float[] {1, 0.91f, 0.717f, 0.024f, 0}, MossPainter.levels(4), 1e-6f); // as the publishers' scheduler
     }
+
+    @Test
+    void windowsOfAPanoramaFit() {
+        for (int size : new int[] {256, 512, 768, 1024}) {
+            for (String shape : new String[] {"wide", "tall", "square"}) {
+                var frame = Frame.of(size, shape);
+                var window = Panorama.window(frame.rows());
+                assertTrue(window.patches() <= 64 * 64, window.toString());
+                assertTrue(Panorama.known(window) <= frame.cols() && Panorama.known(window) < window.cols());
+            }
+        }
+        assertEquals(new Frame(48, 84), Panorama.window(48));
+    }
+
+    @Test
+    void panoramaGrowsWithoutChangingWhatIsThere() {
+        int line = Painter.CHANNELS;
+        float[] picture = numbered(2 * 3 * line, 0);
+        float[] known = Panorama.end(picture, 2, 2);
+        assertEquals(line, known[0]); // the first row from its second patch on
+        assertEquals(4 * line, known[2 * line]);
+        float[] noise = numbered(2 * 6 * line, 10_000);
+        float[] window = noise.clone();
+        Panorama.hold(window, noise, known, 2, 1);
+        assertArrayEquals(noise, window);
+        Panorama.hold(window, noise, known, 2, 0);
+        float[] all = Panorama.append(picture, window, 2, 2);
+        assertEquals(2 * 7 * line, all.length);
+        for (int row = 0; row < 2; row++) {
+            for (int i = 0; i < 7 * line; i++) {
+                assertEquals(i < 3 * line ? picture[row * 3 * line + i] : noise[row * 6 * line + i - line], all[row * 7 * line + i]);
+            }
+        }
+    }
+
+    private static float[] numbered(int count, int from) {
+        float[] numbers = new float[count];
+        for (int i = 0; i < count; i++) {
+            numbers[i] = from + i;
+        }
+        return numbers;
+    }
+
+    @Test
+    void printsFadeIntoEachOther() {
+        var dark = new BufferedImage(100, 2, BufferedImage.TYPE_INT_RGB);
+        var light = new BufferedImage(80, 2, BufferedImage.TYPE_INT_RGB);
+        for (int i = 0; i < 160; i++) {
+            light.setRGB(i % 80, i / 80, 0xffffff);
+        }
+        var all = Panorama.append(dark, light, 40);
+        assertEquals(140, all.getWidth());
+        assertEquals(0, all.getRGB(59, 1) & 0xffffff);
+        assertEquals(0xffffff, all.getRGB(100, 0) & 0xffffff);
+        assertEquals(128, all.getRGB(80, 0) & 255, 4);
+    }
 }

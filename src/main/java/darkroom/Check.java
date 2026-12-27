@@ -171,11 +171,92 @@ final class Check {
                     javax.imageio.ImageIO.write(image, "png", new java.io.File(System.getProperty("out", "target/moss.png")));
                     System.out.printf("developed, %.1f s%n", (System.nanoTime() - began) / 1e9);
                 }
+                case "walk" -> walk();
                 default -> throw new IllegalArgumentException(part);
             }
             System.out.printf("%s took %.1f s%n", part, (System.nanoTime() - start) / 1e9);
         }
         System.exit(0);
+    }
+
+    /**
+     * A picture that grows to the right: -Dprompt, -Dsize, -Dshape, -Dseed, -Dpieces, -Dout (a name without an end). -Dsees=ab makes it twice from
+     * the same start: a) the painter sees the end of the picture only under noise, b) also clean, as an earlier picture. A start that is there
+     * already is used again.
+     */
+    private static void walk() throws IOException {
+        long began = System.nanoTime();
+        String out = System.getProperty("out", "target/walk");
+        long seed = Long.getLong("seed", 1);
+        var frame = Frame.of(Integer.getInteger("size", 512), System.getProperty("shape", "square"));
+        var reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+        float[] read = reader.read(System.getProperty("prompt")).toFloatArray();
+        reader.release();
+        ai.beestream.jitnn.JitnnRuntime.reset();
+        System.out.printf("read, %.1f s%n", (System.nanoTime() - began) / 1e9);
+        var painter = painter();
+        Tensor prompt = Tensor.persistent(Tensor.of(read, 1, PromptReader.LENGTH, read.length / PromptReader.LENGTH));
+        var kept = Path.of(out + "-start.f32");
+        float[] start;
+        if (java.nio.file.Files.exists(kept)) {
+            var bytes = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(kept)).asFloatBuffer();
+            start = new float[bytes.remaining()];
+            bytes.get(start);
+        } else {
+            start = sample(painter, frame, prompt, null, false, seed);
+            var bytes = ByteBuffer.allocate(4 * start.length);
+            bytes.asFloatBuffer().put(start);
+            java.nio.file.Files.write(kept, bytes.array());
+        }
+        int rows = frame.rows();
+        var window = Panorama.window(rows);
+        int known = Panorama.known(window);
+        var windows = new java.util.LinkedHashMap<String, java.util.List<float[]>>();
+        for (String sees : System.getProperty("sees", "b").split("")) {
+            float[] all = start;
+            var made = new java.util.ArrayList<float[]>();
+            for (int piece = 1; piece <= Integer.getInteger("pieces", 1); piece++) {
+                float[] x = sample(painter, window, prompt, Panorama.end(all, rows, known), sees.equals("b"), seed + piece);
+                made.add(x);
+                all = Panorama.append(all, x, rows, known);
+                System.out.printf("%s, piece %d, %.1f s%n", sees, piece, (System.nanoTime() - began) / 1e9);
+            }
+            windows.put(sees, made);
+        }
+        painter.release();
+        ai.beestream.jitnn.JitnnRuntime.reset();
+        var developer = new Developer(Files.DEVELOPER.path());
+        var first = Print.image(developer.develop(start, rows, frame.cols()), frame);
+        for (var way : windows.entrySet()) {
+            var print = first;
+            for (float[] x : way.getValue()) {
+                ai.beestream.jitnn.JitnnRuntime.reset();
+                print = Panorama.append(print, Print.image(developer.develop(x, rows, window.cols()), window), known * Frame.PATCH);
+            }
+            Print.write(print, Path.of(out + "-" + way.getKey() + ".png"), "", seed, false);
+        }
+        System.out.printf("developed, %.1f s%n", (System.nanoTime() - began) / 1e9);
+    }
+
+    private static float[] sample(Painter painter, Frame frame, Tensor prompt, float[] known, boolean clean, long seed) {
+        var random = new java.util.Random(seed);
+        float[] noise = new float[frame.patches() * Painter.CHANNELS];
+        for (int i = 0; i < noise.length; i++) {
+            noise[i] = (float) random.nextGaussian();
+        }
+        float[] x = noise.clone();
+        float[] levels = Painter.levels(4, frame.patches());
+        for (int step = 0; step < 4; step++) {
+            var before = clean ? new Frame(frame.rows(), Panorama.known(frame)) : null;
+            float[] way = painter.look(Tensor.of(x, 1, frame.patches(), Painter.CHANNELS), frame, clean ? Tensor.of(known, 1, before.patches(), Painter.CHANNELS) : null, before, prompt, levels[step]).toFloatArray();
+            for (int i = 0; i < x.length; i++) {
+                x[i] += (levels[step + 1] - levels[step]) * way[i];
+            }
+            if (known != null) {
+                Panorama.hold(x, noise, known, frame.rows(), levels[step + 1]);
+            }
+        }
+        return x;
     }
 
     private static Painter painter() throws IOException {
