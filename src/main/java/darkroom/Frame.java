@@ -18,6 +18,16 @@ record Frame(int rows, int cols) {
         };
     }
 
+    /** Whether this is one of the shapes above. A panorama is not. */
+    boolean usual() {
+        for (int size = 256; size <= 1024; size += 256) {
+            if (equals(of(size, "square")) || equals(of(size, "wide")) || equals(of(size, "tall"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The same shape at size 1024. */
     Frame large() {
         return of(1024, cols > rows ? "wide" : cols < rows ? "tall" : "square");

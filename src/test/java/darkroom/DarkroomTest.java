@@ -98,6 +98,7 @@ class DarkroomTest {
         var small = new Frame(32, 32);
         assertEquals(new Studio.Story("A fox (red)", 7, 512, 512, null, false, true), Studio.Story.of(new Print.Made("A fox (red)", 7, small, true)));
         assertEquals(new Studio.Story("Make it\nwinter", 7, 512, 512, "1-4.png", false, false), Studio.Story.of(new Print.Made("Make it\nwinter (a change of 1-4.png)", 7, small, false)));
+        assertEquals("1-4.png", Studio.Story.of(new Print.Made("A castle (a walk on from 1-4.png)", 7, small, false)).from());
         assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (a larger print of 1-4.png)", 7, small, false)).from());
     }
 
@@ -145,6 +146,24 @@ class DarkroomTest {
             }
         }
         assertEquals(new Frame(48, 84), Panorama.window(48));
+    }
+
+    @Test
+    void panoramasEnd() {
+        for (int size : new int[] {256, 512, 768, 1024}) {
+            for (String shape : new String[] {"wide", "tall", "square"}) {
+                var picture = Frame.of(size, shape);
+                assertTrue(picture.usual());
+                var window = Panorama.window(picture.rows());
+                int pieces = 0;
+                while (!Panorama.ends(picture)) {
+                    picture = new Frame(picture.rows(), picture.cols() + window.cols() - Panorama.known(window));
+                    assertFalse(picture.usual(), picture.toString());
+                    pieces++;
+                }
+                assertEquals(Panorama.PIECES, pieces, size + " " + shape);
+            }
+        }
     }
 
     @Test

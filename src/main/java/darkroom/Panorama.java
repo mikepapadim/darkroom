@@ -18,6 +18,13 @@ final class Panorama {
         return new Frame(rows, Math.min(64 * 64 / rows, rows * 7 / 4) / 4 * 4);
     }
 
+    /** Whether a picture has all its pieces: as many as can be, since it had one of the usual shapes. */
+    static boolean ends(Frame picture) {
+        var window = window(picture.rows());
+        int start = picture.cols() - PIECES * (window.cols() - known(window));
+        return start > 0 && new Frame(picture.rows(), start).usual();
+    }
+
     /** How many columns of the window are known already. */
     static int known(Frame window) {
         return window.cols() / 3;

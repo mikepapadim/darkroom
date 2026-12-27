@@ -69,15 +69,16 @@ public class Studio {
      * @param shape  wide, tall or square, as in {@link Frame}
      * @param from   an earlier picture to change
      * @param larger whether to print that picture again at 1024 x 1024, with its own words
+     * @param walk   whether that picture should grow to the right, with these words or, without any, with its own
      * @param count  how many drafts to make, with seeds that follow each other
      * @param painter "moss" for MOSS-Image, anything else for FLUX.2; only FLUX.2 can change or enlarge a picture, also those of MOSS-Image
      * @param id     any text that is new for each order, to stop it by
      */
-    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, String id) {
+    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Boolean walk, Integer count, String painter, String id) {
     }
 
     /** What the thread of the GPU does for an order. */
-    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, boolean moss, String id) {
+    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, boolean walk, Frame frame, long seed, int count, boolean moss, String id) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -157,6 +158,7 @@ public class Studio {
     @Produces("application/x-ndjson")
     public Multi<News> paint(Order order) {
         boolean larger = Boolean.TRUE.equals(order.larger());
+        boolean walk = Boolean.TRUE.equals(order.walk()) && order.from() != null;
         String words = order.prompt() == null ? "" : order.prompt().strip();
         int size = Math.clamp(order.size() == null ? 1024 : order.size(), 256, 1024) / 256 * 256;
         Frame frame = Frame.of(size, order.shape());
@@ -166,7 +168,16 @@ public class Studio {
             earlier = order.from() == null ? null : patches(order.from());
             if (earlier != null) {
                 before = Print.made(GALLERY.resolve(order.from())).frame();
-                frame = larger ? before.large() : before;
+                frame = walk ? Panorama.window(before.rows()) : larger ? before.large() : before;
+                if (walk && Panorama.ends(before)) {
+                    return Multi.createFrom().item(problem("This is as far as it goes: " + Panorama.PIECES + " pieces."));
+                }
+                if (!walk && !before.usual()) {
+                    return Multi.createFrom().item(problem("A panorama can only grow. It is too large to be changed."));
+                }
+            }
+            if (walk && words.isEmpty()) {
+                words = scene(order.from());
             }
             if (larger && earlier != null && words.isEmpty()) {
                 words = java.nio.file.Files.readString(wordsOf(order.from()));
@@ -178,7 +189,7 @@ public class Studio {
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
         boolean moss = "moss".equals(order.painter()) && earlier == null;
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
-        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id());
+        var job = new Job(prompt, earlier, before, order.from(), larger, walk, frame, seed, earlier == null ? count : 1, moss, order.id());
         if (closing.get()) {
             return Multi.createFrom().item(problem("Darkroom is closing."));
         }
@@ -295,7 +306,7 @@ public class Studio {
      */
     public record Story(String words, long seed, int width, int height, String from, boolean there, boolean moss) {
 
-        private static final Pattern FROM = Pattern.compile("(.*) \\(a (?:change|larger print) of ([0-9a-z-]+\\.png)\\)", Pattern.DOTALL);
+        private static final Pattern FROM = Pattern.compile("(.*) \\(a (?:change of|larger print of|walk on from) ([0-9a-z-]+\\.png)\\)", Pattern.DOTALL);
 
         static Story of(Print.Made made) {
             var from = FROM.matcher(made.words());
@@ -314,6 +325,13 @@ public class Studio {
         return Story.of(Print.made(GALLERY.resolve(name)));
     }
 
+    /** What is to be seen in a picture: the words of a change only say what is different, so those before them count too. */
+    private static String scene(String name) throws IOException {
+        Story story = Story.of(Print.made(GALLERY.resolve(name)));
+        boolean change = java.nio.file.Files.exists(wordsOf(name)) && java.nio.file.Files.readString(wordsOf(name)).equals(SAME);
+        return change && story.there() ? scene(story.from()) + ". " + story.words() : story.words();
+    }
+
     /** A plain list of words; a local tool with a small conscience, not a safety system. */
     static boolean refused(String prompt) {
         return REFUSED.matcher(prompt).find();
@@ -322,12 +340,25 @@ public class Studio {
     /**
      * @param changeable whether its patches are there, so that it can be changed
      * @param small      whether a larger print of it can be made
+     * @param walkable   whether it can grow to the right
+     * @param panorama   whether it has grown already
      */
-    public record Picture(String name, boolean changeable, boolean small) {
+    public record Picture(String name, boolean changeable, boolean small, boolean walkable, @com.fasterxml.jackson.annotation.JsonProperty("long") boolean panorama) {
 
         static Picture of(String name) {
-            boolean changeable = named(name) && java.nio.file.Files.exists(patchesOf(name));
-            return new Picture(name, changeable, changeable && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < Frame.of(1024, "wide").patches() * Painter.CHANNELS * 4L);
+            boolean kept = named(name) && java.nio.file.Files.exists(patchesOf(name));
+            boolean usual = false;
+            boolean ends = true;
+            if (kept) {
+                try {
+                    Frame frame = Print.made(GALLERY.resolve(name)).frame();
+                    usual = frame.usual();
+                    ends = Panorama.ends(frame);
+                } catch (IOException e) {
+                    LOG.warnf("%s cannot be read: %s", name, e.getMessage());
+                }
+            }
+            return new Picture(name, usual, usual && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < Frame.of(1024, "wide").patches() * Painter.CHANNELS * 4L, !ends, kept && !usual);
         }
     }
 
@@ -420,7 +451,7 @@ public class Studio {
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
     private void room(Job job, Consumer<News> tell) {
-        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null ? 6.2 : 5.6) * (1 << 30);
+        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null && !job.walk() ? 6.2 : 5.6) * (1 << 30);
         for (int i = 0; i < 60 && !closing.get() && monitor.free() < needed; i++) {
             if (i == 0) {
                 tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, job.seed(), null));
@@ -489,7 +520,7 @@ public class Studio {
         }
         int length = job.moss() ? read.length / MossReader.WIDTH : PromptReader.LENGTH;
         Tensor words = Tensor.persistent(Tensor.of(read, 1, length, read.length / length));
-        Tensor before = job.earlier() == null ? null : Tensor.persistent(Tensor.of(job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
+        Tensor before = job.earlier() == null || job.walk() ? null : Tensor.persistent(Tensor.of(job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
         var painted = new float[job.count()][];
         try {
             for (int draft = 0; draft < job.count(); draft++) {
@@ -513,12 +544,18 @@ public class Studio {
             tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null, draft));
             BufferedImage image = Print.image(developer.develop(painted[draft], job.frame().rows(), job.frame().cols()), job.frame());
             JitnnRuntime.reset();
+            if (job.walk()) {
+                int known = Panorama.known(job.frame());
+                int loose = Panorama.loose(job.frame());
+                image = Panorama.append(javax.imageio.ImageIO.read(GALLERY.resolve(job.from()).toFile()), image, known * Frame.PATCH, loose * Frame.PATCH);
+                painted[draft] = Panorama.append(job.earlier(), painted[draft], job.frame().rows(), known, loose);
+            }
             String name = System.currentTimeMillis() + "-" + seed + ".png";
-            String from = job.from() == null ? "" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
+            String from = job.from() == null ? "" : job.walk() ? " (a walk on from " + job.from() + ")" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
             Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed, job.moss());
             keep(painted[draft], name);
             // "add a second moon" must not add a third one to the larger print
-            java.nio.file.Files.writeString(wordsOf(name), job.from() == null || job.larger() ? job.prompt() : SAME);
+            java.nio.file.Files.writeString(wordsOf(name), job.from() == null || job.larger() || job.walk() ? job.prompt() : SAME);
             monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
             tell.accept(new News(draft == job.count() - 1 ? "Done" : "Developed", STEPS, since(start), null, name, seed, null, draft));
         }
@@ -564,6 +601,9 @@ public class Studio {
         for (int i = 0; i < x.length; i++) {
             x[i] = (float) random.nextGaussian();
         }
+        int known = job.walk() ? Panorama.known(frame) : 0;
+        float[] noise = job.walk() ? x.clone() : null;
+        float[] end = job.walk() ? Panorama.end(job.earlier(), frame.rows(), known) : null;
         float[] levels = job.moss() ? MossPainter.levels(STEPS) : Painter.levels(STEPS, patches);
         for (int step = 0; step < STEPS; step++) {
             Tensor noisy = Tensor.of(x, 1, patches, Painter.CHANNELS);
@@ -573,7 +613,12 @@ public class Studio {
                 guess[i] = x[i] - levels[step] * way[i];
                 x[i] += (levels[step + 1] - levels[step]) * way[i];
             }
-            tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(guess, frame.rows(), frame.cols())), null, seed, null, draft));
+            if (job.walk()) {
+                Panorama.hold(x, noise, end, frame.rows(), Panorama.loose(frame), levels[step + 1]);
+            }
+            // of a panorama, the page shows the new part behind the picture it has
+            var rough = preview.of(guess, frame.rows(), frame.cols()).getSubimage(2 * known, 0, 2 * (frame.cols() - known), 2 * frame.rows());
+            tell.accept(new News("Painting", step + 1, since(start), inline(rough), null, seed, null, draft));
         }
         return x;
     }
