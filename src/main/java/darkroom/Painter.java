@@ -98,6 +98,12 @@ final class Painter {
             x = Tensor.cat(1, text, x);
             for (int i = 0; i < SINGLE; i++) {
                 String at = "single_blocks." + i + ".";
+                if (JitnnRuntime.onMetal() && !tooWide(x.dim(1))) { // the kernels take what they need from the wide table
+                    Tensor wide = linear(moved(x, forBoth[0], forBoth[1]), at + "linear1");
+                    Tensor out = Metal.attentionBesideGated(wide, weights.get(at + "norm.query_norm.scale"), weights.get(at + "norm.key_norm.scale"), turn[0], turn[1], HEADS);
+                    x = x.add(linear(out, at + "linear2").mul(forBoth[2]));
+                    continue;
+                }
                 // questions, keys, values and the gated numbers, side by side
                 Tensor both = inParts(moved(x, forBoth[0], forBoth[1]), part -> {
                     Tensor[] wide = linear(part, at + "linear1").split(2, 3 * WIDTH, 2 * INNER);
@@ -115,7 +121,7 @@ final class Painter {
     /** Works on some words or patches at a time, since the layers inside are up to nine times wider than what goes in and out. */
     private static Tensor inParts(Tensor x, java.util.function.UnaryOperator<Tensor> work) {
         int words = x.dim(1);
-        if (words <= 2 * AT_ONCE + TEXT) { // enough memory for one picture of 1024 x 1024
+        if (!tooWide(words)) {
             return work.apply(x);
         }
         var parts = new Tensor[Math.ceilDiv(words, AT_ONCE)];
@@ -123,6 +129,11 @@ final class Painter {
             parts[i] = work.apply(x.narrow(1, i * AT_ONCE, Math.min(AT_ONCE, words - i * AT_ONCE)));
         }
         return Tensor.cat(1, parts);
+    }
+
+    /** There is enough memory for one picture of 1024 x 1024 at once. */
+    private static boolean tooWide(int words) {
+        return words > 2 * AT_ONCE + TEXT;
     }
 
     private Tensor[] questions(Tensor x, String at) {
