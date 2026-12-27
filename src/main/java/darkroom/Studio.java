@@ -607,7 +607,7 @@ public class Studio {
         float[] levels = job.moss() ? MossPainter.levels(STEPS) : Painter.levels(STEPS, patches);
         for (int step = 0; step < STEPS; step++) {
             Tensor noisy = Tensor.of(x, 1, patches, Painter.CHANNELS);
-            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, job.before(), words, levels[step])).toFloatArray();
+            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, before == null ? null : job.before(), words, levels[step])).toFloatArray();
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];
