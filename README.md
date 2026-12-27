@@ -76,6 +76,9 @@ does not always do all you ask: here the lake did not freeze. A change of a 1024
 
 "Stop", or the Esc key, ends a picture after the step it is at: within 0.2 to 3.2 s when it was tried. The networks stay loaded for the next one.
 
+"Close", at the top of the page, ends the program and frees the GPU and the memory. A picture in the making ends after the step it is at first. In the terminal, Ctrl + C does the same;
+Ctrl + Z only pauses Darkroom, which then keeps its memory and port 8104.
+
 ## Every picture remembers
 
 Click an earlier picture to see its words. "Use again" puts back its words, seed and size, and the same three gave the same picture, pixel for pixel, on the

@@ -18,6 +18,8 @@
     :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
     #words, #machine { position: relative; z-index: 1; } #words { grid-area: words; display: flex; flex-direction: column; gap: 14px; }
     h1 { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -.035em; line-height: 1; } #words > p { color: var(--dim); margin: -4px 0 4px; font-size: 16px; }
+    header { display: flex; align-items: center; justify-content: space-between; } #close { background: var(--panel); color: var(--dim); font-size: 14px; font-weight: 600; padding: 8px 14px; } #close:hover:enabled { background: #3a2a25; color: var(--text); } #close.sure { background: var(--red); color: #1b0502; }
+    #closed { position: relative; min-height: 100dvh; display: grid; place-content: center; gap: 12px; padding: 22px; text-align: center; color: var(--dim); } #closed code { color: var(--text); }
     #box { background: var(--panel); border-radius: 18px; padding: 6px; } #box:focus-within { box-shadow: 0 0 0 2px var(--red); }
     textarea { display: block; width: 100%; height: 190px; resize: vertical; background: none; padding: 12px 12px 4px; font-size: 16px; line-height: 1.5; } textarea:focus-visible { outline: 0; }
     #help { display: flex; align-items: center; gap: 6px; padding: 6px; flex-wrap: wrap; } #help button { padding: 8px 13px; font-weight: 600; font-size: 14px; } #help button:hover:enabled, #ideas button:hover, .sizes label:hover { background: #36272290; }
@@ -67,7 +69,7 @@
 </style>
 <main>
     <section id="words">
-        <h1>Darkroom</h1>
+        <header><h1>Darkroom</h1><button id="close" title="Ends the program, and frees the GPU and the memory">Close</button></header>
         <p>Describe a photograph. Java paints it on your GPU, and nothing leaves this computer.</p>
         <div id="box">
             <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
@@ -305,6 +307,30 @@
         work(null); line(chosen('painter') === 'moss'); document.body.classList.remove('working');
         $('go').disabled = $('describe').disabled = $('apply').disabled = false; if (back) $('go').focus();
     }
+    // ends the program; during a picture or a description it asks once more, on the button itself
+    let closing = false, unsure;
+    $('close').onclick = async () => {
+        const busy = document.body.classList.contains('working') || $('prompt').readOnly;
+        if (busy && !$('close').classList.contains('sure')) {
+            $('close').classList.add('sure'); $('close').textContent = 'Stop and close?';
+            unsure = setTimeout(() => { $('close').classList.remove('sure'); $('close').textContent = 'Close'; }, 4000);
+            return;
+        }
+        clearTimeout(unsure); $('close').disabled = true; $('close').textContent = 'Closing';
+        try {
+            const answer = await fetch('api/close', {method: 'POST', headers: {'X-Darkroom': 'page'}});
+            if (!answer.ok) throw new Error();
+        } catch (e) {
+            $('close').disabled = false; $('close').classList.remove('sure'); $('close').textContent = 'Close';
+            $('status').textContent = 'Darkroom did not answer.'; return;
+        }
+        closing = true;
+        // it is closed when nobody answers any more
+        while (await fetch('api/status', {cache: 'no-store'}).then(() => true, () => false)) await new Promise(r => setTimeout(r, 300));
+        const end = document.createElement('div'); end.id = 'closed'; end.setAttribute('role', 'status');
+        end.innerHTML = '<h1>Darkroom is closed</h1><div>The GPU and the memory are free again. You can close this tab.</div><div>To start it again: <code>jbang darkroom@mikepapadim</code></div>';
+        document.body.classList.remove('working'); document.querySelector('main').replaceWith(end);
+    };
     // the monitor: once a second, from the metrics that Quarkus shows
     const LONG = 60, GB = 2 ** 30, tiles = {}, percent = v => Math.round(v * 100) + ' %', giga = v => (v / GB).toFixed(1) + ' GB';
     function metrics(text) {
@@ -357,7 +383,7 @@
             $('monitor').hidden = false;
         } catch (e) { /* the app is away: the last numbers stay */ }
     }
-    watch(); setInterval(() => { if (!document.hidden) watch(); }, 1000);
+    watch(); setInterval(() => { if (!document.hidden && !closing) watch(); }, 1000);
     $('prompt').value = ideas['Fox in the rain'];
     wall();
     (async () => {

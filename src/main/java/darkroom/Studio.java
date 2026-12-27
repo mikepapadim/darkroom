@@ -10,6 +10,8 @@ import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -18,11 +20,14 @@ import org.jboss.logging.Logger;
 
 import ai.beestream.jitnn.JitnnRuntime;
 import ai.beestream.jitnn.Tensor;
+import io.quarkus.runtime.Quarkus;
 import io.quarkus.runtime.StartupEvent;
 import io.smallrye.mutiny.Multi;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
+import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PathParam;
@@ -174,6 +179,9 @@ public class Studio {
         boolean moss = "moss".equals(order.painter()) && earlier == null;
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
         var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id());
+        if (closing.get()) {
+            return Multi.createFrom().item(problem("Darkroom is closing."));
+        }
         if (!status.ready()) {
             return Multi.createFrom().item(problem("The networks are not here yet."));
         }
@@ -195,7 +203,7 @@ public class Studio {
                 try {
                     if (!emitter.isCancelled()) {
                         Consumer<News> tell = news -> {
-                            if (job.id() != null && unwanted.contains(job.id())) {
+                            if (closing.get() || job.id() != null && unwanted.contains(job.id())) {
                                 throw new Stopped();
                             }
                             emitter.emit(news);
@@ -349,6 +357,40 @@ public class Studio {
         unwanted.add(id);
     }
 
+    private final AtomicBoolean closing = new AtomicBoolean(); // no way back
+
+    /**
+     * Ends the program, and with it everything it holds on the GPU and in memory. A picture in the making ends after the step it is at, so
+     * that the GPU is not left in the middle of one.
+     *
+     * @param page set by Darkroom's own page. The browser does not let other websites send it, so they cannot close Darkroom.
+     */
+    @POST
+    @jakarta.ws.rs.Path("close")
+    public void close(@HeaderParam("X-Darkroom") String page) {
+        if (page == null) {
+            throw new ForbiddenException();
+        }
+        if (closing.getAndSet(true)) {
+            return;
+        }
+        LOG.info("Closing");
+        gpu.shutdown();
+        Thread.ofPlatform().name("closing").daemon().start(() -> {
+            try {
+                Thread.sleep(300); // the page gets its answer first
+                if (!gpu.awaitTermination(30, TimeUnit.SECONDS)) {
+                    LOG.warn("The GPU is still at work; closing anyway");
+                }
+                Quarkus.asyncExit(0);
+                Thread.sleep(10_000);
+            } catch (InterruptedException e) {
+                // then at once
+            }
+            Runtime.getRuntime().halt(0); // something held up the orderly end
+        });
+    }
+
     /** Two painters and their readers would fill 21 GB of the host's memory, so the one that is not wanted leaves. */
     private void only(boolean moss) {
         if (moss ? painter != null || reader != null : mossPainter != null || mossReader != null) {
@@ -379,7 +421,7 @@ public class Studio {
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
     private void room(Job job, Consumer<News> tell) {
         double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null ? 6.2 : 5.6) * (1 << 30);
-        for (int i = 0; i < 60 && monitor.free() < needed; i++) {
+        for (int i = 0; i < 60 && !closing.get() && monitor.free() < needed; i++) {
             if (i == 0) {
                 tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, job.seed(), null));
             }
