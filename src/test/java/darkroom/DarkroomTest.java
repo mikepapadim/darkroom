@@ -156,11 +156,15 @@ class DarkroomTest {
         assertEquals(4 * line, known[2 * line]);
         float[] noise = numbered(2 * 6 * line, 10_000);
         float[] window = noise.clone();
-        Panorama.hold(window, noise, known, 2, 1);
+        Panorama.hold(window, noise, known, 2, 0, 1);
         assertArrayEquals(noise, window);
-        Panorama.hold(window, noise, known, 2, 0);
-        float[] all = Panorama.append(picture, window, 2, 2);
+        Panorama.hold(window, noise, known, 2, 0, 0);
+        float[] all = Panorama.append(picture, window, 2, 2, 0);
         assertEquals(2 * 7 * line, all.length);
+        float[] loose = Panorama.append(picture, window, 2, 2, 1);
+        assertEquals(2 * 7 * line, loose.length);
+        assertEquals(picture[2 * line - 1], loose[2 * line - 1]);
+        assertEquals(window[line], loose[2 * line]);
         for (int row = 0; row < 2; row++) {
             for (int i = 0; i < 7 * line; i++) {
                 assertEquals(i < 3 * line ? picture[row * 3 * line + i] : noise[row * 6 * line + i - line], all[row * 7 * line + i]);
@@ -183,7 +187,7 @@ class DarkroomTest {
         for (int i = 0; i < 160; i++) {
             light.setRGB(i % 80, i / 80, 0xffffff);
         }
-        var all = Panorama.append(dark, light, 40);
+        var all = Panorama.append(dark, light, 40, 0);
         assertEquals(140, all.getWidth());
         assertEquals(0, all.getRGB(59, 1) & 0xffffff);
         assertEquals(0xffffff, all.getRGB(100, 0) & 0xffffff);

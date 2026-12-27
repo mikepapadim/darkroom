@@ -23,6 +23,14 @@ final class Panorama {
         return window.cols() / 3;
     }
 
+    /**
+     * How many of the known columns, the last ones, the painter may change, each a little more than the one before. Without them it cannot join
+     * a mountain that ends at the edge to what it paints beside it. They replace the old ones.
+     */
+    static int loose(Frame window) {
+        return known(window) / 2;
+    }
+
     /** The last columns of a picture. */
     static float[] end(float[] picture, int rows, int cols) {
         int line = picture.length / rows;
@@ -34,33 +42,37 @@ final class Panorama {
         return end;
     }
 
-    /** The known patches with as much noise as the rest of the window has at this level. At level 0 they are clean. */
-    static void hold(float[] window, float[] noise, float[] known, int rows, float level) {
+    /** Puts back the known patches, with as much noise as the rest of the window has at this level. The loose columns are mixed with what was painted. */
+    static void hold(float[] window, float[] noise, float[] known, int rows, int loose, float level) {
         int line = window.length / rows;
         int held = known.length / rows;
         for (int row = 0; row < rows; row++) {
             for (int i = 0; i < held; i++) {
-                window[row * line + i] = (1 - level) * known[row * held + i] + level * noise[row * line + i];
+                int left = held / Painter.CHANNELS - i / Painter.CHANNELS;
+                float share = left > loose ? 1 : (float) left / (loose + 1);
+                window[row * line + i] = share * ((1 - level) * known[row * held + i] + level * noise[row * line + i]) + (1 - share) * window[row * line + i];
             }
         }
     }
 
-    /** The picture with the new columns of the window behind it. */
-    static float[] append(float[] picture, float[] window, int rows, int known) {
-        int line = picture.length / rows;
-        int skipped = known * Painter.CHANNELS;
+    /** The picture with the new columns of the window behind it, and with the loose ones instead of its own. */
+    static float[] append(float[] picture, float[] window, int rows, int known, int loose) {
+        int old = picture.length / rows;
+        int line = old - loose * Painter.CHANNELS;
+        int skipped = (known - loose) * Painter.CHANNELS;
         int more = window.length / rows - skipped;
         var all = new float[rows * (line + more)];
         for (int row = 0; row < rows; row++) {
-            System.arraycopy(picture, row * line, all, row * (line + more), line);
+            System.arraycopy(picture, row * old, all, row * (line + more), line);
             System.arraycopy(window, row * (skipped + more) + skipped, all, row * (line + more) + line, more);
         }
         return all;
     }
 
-    /** The same for pixels. Where both have some, the print fades from the old one to the new one, since the colours of two prints differ a little. */
-    static BufferedImage append(BufferedImage print, BufferedImage window, int shared) {
-        int from = print.getWidth() - shared;
+    /** The same for pixels. Where both are the same picture, one print fades into the other, since their colours differ a little. */
+    static BufferedImage append(BufferedImage print, BufferedImage window, int known, int loose) {
+        int from = print.getWidth() - known;
+        int shared = known - loose;
         var all = new BufferedImage(from + window.getWidth(), print.getHeight(), BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < all.getHeight(); y++) {
             for (int x = 0; x < all.getWidth(); x++) {

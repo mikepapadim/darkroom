@@ -221,7 +221,7 @@ final class Check {
             for (int piece = 1; piece <= Integer.getInteger("pieces", 1); piece++) {
                 float[] x = sample(painter, window, prompts.get(Math.min(piece, prompts.size() - 1)), Panorama.end(all, rows, known), sees.equals("b"), seed + piece);
                 made.add(x);
-                all = Panorama.append(all, x, rows, known);
+                all = Panorama.append(all, x, rows, known, Panorama.loose(window));
                 System.out.printf("%s, piece %d, %.1f s%n", sees, piece, (System.nanoTime() - began) / 1e9);
             }
             windows.put(sees, made);
@@ -234,7 +234,7 @@ final class Check {
             var print = first;
             for (float[] x : way.getValue()) {
                 ai.beestream.jitnn.JitnnRuntime.reset();
-                print = Panorama.append(print, Print.image(developer.develop(x, rows, window.cols()), window), known * Frame.PATCH);
+                print = Panorama.append(print, Print.image(developer.develop(x, rows, window.cols()), window), known * Frame.PATCH, Panorama.loose(window) * Frame.PATCH);
             }
             Print.write(print, Path.of(out + "-" + way.getKey() + ".png"), "", seed, false);
         }
@@ -256,7 +256,7 @@ final class Check {
                 x[i] += (levels[step + 1] - levels[step]) * way[i];
             }
             if (known != null) {
-                Panorama.hold(x, noise, known, frame.rows(), levels[step + 1]);
+                Panorama.hold(x, noise, known, frame.rows(), Panorama.loose(frame), levels[step + 1]);
             }
         }
         return x;
