@@ -74,6 +74,24 @@ Say what should be different, and Java paints the same picture again with that c
 does not always do all you ask: here the lake did not freeze. A change of a 1024 x 1024 picture took 30 and 33 s, and 26 s with words it had read before
 ([the video](media/change-it.mp4), painting at 5 times the speed). It works on pictures made with Darkroom, from this version on; you cannot load your own.
 
+## Walk on
+
+Any picture can grow to the right. Say what comes next and press "Walk on": the painter sees the end of the picture so far, and goes on from there.
+
+![A mountain lake with a rowing boat in golden evening light goes over into a castle on a rocky hill](media/walk-on.jpg)
+
+Here the first words were "A calm mountain lake with a small wooden rowing boat, pine forest on the shore, golden evening light, soft mist", and the next ones only "a medieval castle on a
+rocky hill". Darkroom keeps the light and the style of the words before, unless the new ones name their own. "a village; a castle; a waterfall" paints three pieces, one after the other, and "Keep walking"
+goes on until you press "Stop" or eight pieces are there. Every piece is a picture of its own in the gallery, so "Show the one before" takes the last one back.
+
+The piece above took 18.1 s on an RTX 3070, at a height of 768. A piece at a height of 512 took 11.6 and 16.5 s. It does not always go well: a mountain or a tree at the join may end in mist, the same words again
+bring the same things again, and a panorama cannot be changed or printed large. Not tried on a Mac yet.
+
+## A clip to share
+
+"Save clip" makes a short film of a picture: it comes up in red light, and then the light goes on. Of a panorama, it films a walk from one end to the other. The browser draws and records it,
+as MP4 in Chrome, the only browser tried. Each clip says in the picture that it is AI-generated. The rough steps are only in clips of pictures made since the page was opened.
+
 "Stop", or the Esc key, ends a picture after the step it is at: within 0.2 to 3.2 s when it was tried. The networks stay loaded for the next one.
 
 "Close", at the top of the page, ends the program and frees the GPU and the memory. A picture in the making ends after the step it is at first. In the terminal, Ctrl + C does the same;
