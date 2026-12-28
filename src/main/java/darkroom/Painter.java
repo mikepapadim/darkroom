@@ -33,6 +33,9 @@ final class Painter {
 
     private static final int AT_ONCE = Integer.getInteger("at.once", 2304);
 
+    /** On CUDA, one kernel does what several small ones would, each of which reads and writes the whole table. -Dfused=false for the small ones. */
+    private static final boolean FUSED = JitnnRuntime.onCuda() && !"false".equals(System.getProperty("fused"));
+
     private final Weights weights;
 
     Painter(Path weights) throws IOException {
@@ -87,6 +90,18 @@ final class Painter {
             Tensor text = dense(prompt, "txt_in");
             for (int i = 0; i < DOUBLE; i++) {
                 String at = "double_blocks." + i + ".";
+                if (FUSED && !tooWide(TEXT + patches)) {
+                    Tensor ofPicture = linear(moved(x, forPicture[0], forPicture[1]), at + "img_attn.qkv");
+                    Tensor ofText = linear(moved(text, forText[0], forText[1]), at + "txt_attn.qkv");
+                    Tensor seen = seen(Tensor.cat(1, turned(ofText, 0, at + "txt_attn.", turn, 0), turned(ofPicture, 0, at + "img_attn.", turn, TEXT)),
+                            Tensor.cat(1, turned(ofText, 1, at + "txt_attn.", turn, 0), turned(ofPicture, 1, at + "img_attn.", turn, TEXT)),
+                            Tensor.cat(1, Kernels.columns(ofText, 2 * WIDTH, HEADS), Kernels.columns(ofPicture, 2 * WIDTH, HEADS))).toFloat().reshape(1, TEXT + patches, WIDTH);
+                    x = x.add(linear(seen.narrow(1, TEXT, patches), at + "img_attn.proj").mul(forPicture[2]));
+                    text = text.add(linear(seen.narrow(1, 0, TEXT), at + "txt_attn.proj").mul(forText[2]));
+                    x = x.add(think(moved(x, forPicture[3], forPicture[4]), at + "img_mlp.").mul(forPicture[5]));
+                    text = text.add(think(moved(text, forText[3], forText[4]), at + "txt_mlp.").mul(forText[5]));
+                    continue;
+                }
                 Tensor[] a = questions(moved(x, forPicture[0], forPicture[1]), at + "img_attn.");
                 Tensor[] b = questions(moved(text, forText[0], forText[1]), at + "txt_attn.");
                 Tensor seen = attention(Tensor.cat(1, b[0], a[0]), Tensor.cat(1, b[1], a[1]), Tensor.cat(1, b[2], a[2]), turn);
@@ -102,6 +117,12 @@ final class Painter {
                     Tensor wide = linear(moved(x, forBoth[0], forBoth[1]), at + "linear1");
                     Tensor out = Metal.attentionBesideGated(wide, weights.get(at + "norm.query_norm.scale"), weights.get(at + "norm.key_norm.scale"), turn[0], turn[1], HEADS);
                     x = x.add(linear(out, at + "linear2").mul(forBoth[2]));
+                    continue;
+                }
+                if (FUSED && !tooWide(x.dim(1))) {
+                    Tensor wide = linear(moved(x, forBoth[0], forBoth[1]), at + "linear1");
+                    Tensor seen = seen(turned(wide, 0, at, turn, 0), turned(wide, 1, at, turn, 0), Kernels.columns(wide, 2 * WIDTH, HEADS));
+                    x = x.add(linear(Kernels.besideGated(seen, wide), at + "linear2").mul(forBoth[2]));
                     continue;
                 }
                 // questions, keys, values and the gated numbers, side by side
@@ -161,6 +182,18 @@ final class Painter {
         try (var _ = Autocast.enableHalf()) {
             Tensor seen = F.scaledDotProductAttentionBTHD(turnedQ.half(), turnedK.half(), v.half(), null, false, -1);
             return seen.toFloat().reshape(1, q.dim(1), WIDTH);
+        }
+    }
+
+    /** Questions (0) or keys (1) out of a table that has them side by side, ready for {@link #seen}. */
+    private Tensor turned(Tensor wide, int which, String at, Tensor[] turn, int firstPlace) {
+        Tensor scale = weights.get(at + "norm." + (which == 0 ? "query" : "key") + "_norm.scale").to(DType.F32);
+        return Kernels.turned(wide, which * WIDTH, scale, turn[0], turn[1], firstPlace, HEADS);
+    }
+
+    private static Tensor seen(Tensor q, Tensor k, Tensor v) {
+        try (var _ = Autocast.enableHalf()) {
+            return F.scaledDotProductAttentionBTHD(q, k, v, null, false, -1);
         }
     }
 

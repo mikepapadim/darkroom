@@ -16,6 +16,8 @@ import uk.ac.manchester.tornado.api.types.arrays.HalfFloatArray;
 final class Kernels {
 
     private static final int GROUPS = 32;
+    /** Numbers of one attention head. */
+    private static final int HEAD = 128;
     /** How many numbers a strip holds, going in and coming out together. */
     private static final int NUMBERS_AT_ONCE = Integer.getInteger("strip.numbers", 1 << 23);
 
@@ -86,6 +88,63 @@ final class Kernels {
                 }
             }).build();
 
+    /**
+     * Questions or keys for attention, straight out of a wide table: normalised, turned by the place of each word, and in 16 bits. One kernel instead
+     * of eight, which would each carry the whole table through the memory. Inputs: the table, the scale of the norm, cosine and sine. Attributes: the first
+     * column, the place of the first row, and the heads.
+     */
+    private static final CustomOp TURNED = CustomOp.builder("darkroomTurned").inputs(DType.F32, DType.F32, DType.F32, DType.F32)
+            .output((in, a) -> Shape.of(1, in[0].dim(1), a[2], HEAD), DType.F16).launch((e, n) -> {
+                int column = n.iattr[0];
+                int first = n.iattr[1];
+                int heads = n.iattr[2];
+                int cols = n.in(0).dim(2);
+                int all = n.in(0).dim(1) * heads;
+                FloatArray wide = e.f32(n.in(0));
+                FloatArray scale = e.f32(n.in(1));
+                FloatArray cos = e.f32(n.in(2));
+                FloatArray sin = e.f32(n.in(3));
+                HalfFloatArray y = e.f16(n.out(0));
+                e.task(Emitter.grid1D(all), (g, id) -> g.task(id, Kernels::turned, e.context(), wide, scale, cos, sin, y, all, heads, cols, column, first));
+            }).build();
+
+    /** The values for attention: some columns of a wide table, in 16 bits. Attributes: the first column and the heads. */
+    private static final CustomOp COLUMNS = CustomOp.builder("darkroomColumns").inputs(DType.F32)
+            .output((in, a) -> Shape.of(1, in[0].dim(1), a[1], HEAD), DType.F16).launch((e, n) -> {
+                int column = n.iattr[0];
+                int width = n.iattr[1] * HEAD;
+                int cols = n.in(0).dim(2);
+                int total = n.out(0).numel();
+                FloatArray wide = e.f32(n.in(0));
+                HalfFloatArray y = e.f16(n.out(0));
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::columns, e.context(), wide, y, total, width, cols, column));
+            }).build();
+
+    /** What the heads saw, and beside it the gated numbers from the end of the wide table. */
+    private static final CustomOp BESIDE = CustomOp.builder("darkroomBeside").inputs(DType.F16, DType.F32)
+            .output((in, a) -> Shape.of(1, in[1].dim(1), in[0].dim(2) * HEAD + (in[1].dim(2) - 3 * in[0].dim(2) * HEAD) / 2), DType.F32).launch((e, n) -> {
+                int seenCols = n.in(0).dim(2) * HEAD;
+                int cols = n.in(1).dim(2);
+                int width = n.out(0).dim(2);
+                int total = n.out(0).numel();
+                HalfFloatArray seen = e.f16(n.in(0));
+                FloatArray wide = e.f32(n.in(1));
+                FloatArray y = e.f32(n.out(0));
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::beside, e.context(), seen, wide, y, total, width, seenCols, cols));
+            }).build();
+
+    static Tensor turned(Tensor wide, int column, Tensor scale, Tensor cos, Tensor sin, int firstPlace, int heads) {
+        return TURNED.apply(new int[] {column, firstPlace, heads}, new float[0], wide, scale, cos, sin);
+    }
+
+    static Tensor columns(Tensor wide, int column, int heads) {
+        return COLUMNS.apply(new int[] {column, heads}, new float[0], wide);
+    }
+
+    static Tensor besideGated(Tensor seen, Tensor wide) {
+        return BESIDE.apply(seen, wide);
+    }
+
     static Tensor convolution(Tensor x, Tensor weight, Tensor bias) {
         return CONVOLUTION.apply(x, weight, bias);
     }
@@ -97,6 +156,53 @@ final class Kernels {
     /** Every point becomes 2 x 2 points. */
     static Tensor twice(Tensor x) {
         return TWICE.apply(x);
+    }
+
+    /** Each thread takes one head of one word: the norm needs all its numbers, then neighbours turn together. */
+    static void turned(KernelContext kc, FloatArray wide, FloatArray scale, FloatArray cos, FloatArray sin, HalfFloatArray y, int all, int heads, int cols, int column, int first) {
+        int head = kc.globalIdx;
+        if (head < all) {
+            int word = head / heads;
+            int from = word * cols + column + head % heads * 128;
+            int angles = (first + word) * 64;
+            float squares = 0;
+            for (int i = 0; i < 128; i++) {
+                float v = wide.get(from + i);
+                squares += v * v;
+            }
+            float by = 1.0f / TornadoMath.sqrt(squares / 128 + 1e-6f);
+            for (int i = 0; i < 64; i++) {
+                float a = wide.get(from + 2 * i) * by * scale.get(2 * i);
+                float b = wide.get(from + 2 * i + 1) * by * scale.get(2 * i + 1);
+                float c = cos.get(angles + i);
+                float s = sin.get(angles + i);
+                y.set(head * 128 + 2 * i, new HalfFloat(a * c - b * s));
+                y.set(head * 128 + 2 * i + 1, new HalfFloat(a * s + b * c));
+            }
+        }
+    }
+
+    static void columns(KernelContext kc, FloatArray wide, HalfFloatArray y, int total, int width, int cols, int column) {
+        int i = kc.globalIdx;
+        if (i < total) {
+            y.set(i, new HalfFloat(wide.get(i / width * cols + column + i % width)));
+        }
+    }
+
+    /** A row of the wide table has questions, keys and values, then the numbers that are gated and those that gate them. */
+    static void beside(KernelContext kc, HalfFloatArray seen, FloatArray wide, FloatArray y, int total, int width, int seenCols, int cols) {
+        int i = kc.globalIdx;
+        if (i < total) {
+            int word = i / width;
+            int col = i % width;
+            if (col < seenCols) {
+                y.set(i, seen.get(word * seenCols + col).getFloat32());
+            } else {
+                int at = word * cols + 3 * seenCols + col - seenCols;
+                float v = wide.get(at);
+                y.set(i, v / (1.0f + TornadoMath.exp(-v)) * wide.get(at + width - seenCols));
+            }
+        }
     }
 
     /** Mean and variance of each line of each channel. */
