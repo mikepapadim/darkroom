@@ -4423,6 +4423,38 @@
     "lambda": {
      "declaringClass": "darkroom.Kernels",
      "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Kernels",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task11"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Kernels",
+     "interfaces": [
       "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
      ]
     }
