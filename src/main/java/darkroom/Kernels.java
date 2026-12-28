@@ -114,7 +114,7 @@ final class Kernels {
         FloatArray cos = e.f32(cosine);
         FloatArray sin = e.f32(sine);
         HalfFloatArray y = e.f16(n.out(0));
-        e.task(Emitter.grid1D(all), (g, id) -> g.task(id, Kernels::turned, e.context(), wide, scale, cos, sin, y, all, heads, cols, column, first));
+        e.task(Emitter.blocks1D(all, 64), (g, id) -> g.task(id, Kernels::turned, e.context(), wide, scale, cos, sin, y, all, heads, cols, column, first));
     }
 
     /** The values for attention: some columns of a wide table, in 16 bits. Attributes: the first column and the heads. */
@@ -183,28 +183,30 @@ final class Kernels {
         return TWICE.apply(x);
     }
 
-    /** Each thread takes one head of one word: the norm needs all its numbers, then neighbours turn together. */
+    /** 64 threads share one head of one word, a pair of neighbours each, so that they read the table side by side. */
     static void turned(KernelContext kc, FloatArray wide, FloatArray scale, FloatArray cos, FloatArray sin, HalfFloatArray y, int all, int heads, int cols, int column, int first) {
-        int head = kc.globalIdx;
+        float[] squares = kc.allocateFloatLocalArray(64);
+        int head = kc.groupIdx;
+        int pair = kc.localIdx;
         if (head < all) {
             int word = head / heads;
-            int from = word * cols + column + head % heads * 128;
-            int angles = (first + word) * 64;
-            int to = (first * heads + head) * 128;
-            float squares = 0;
-            for (int i = 0; i < 128; i++) {
-                float v = wide.get(from + i);
-                squares += v * v;
-            }
-            float by = 1.0f / TornadoMath.sqrt(squares / 128 + 1e-6f);
+            int from = word * cols + column + head % heads * 128 + 2 * pair;
+            float a = wide.get(from);
+            float b = wide.get(from + 1);
+            squares[pair] = a * a + b * b;
+            kc.localBarrier();
+            float sum = 0;
             for (int i = 0; i < 64; i++) {
-                float a = wide.get(from + 2 * i) * by * scale.get(2 * i);
-                float b = wide.get(from + 2 * i + 1) * by * scale.get(2 * i + 1);
-                float c = cos.get(angles + i);
-                float s = sin.get(angles + i);
-                y.set(to + 2 * i, new HalfFloat(a * c - b * s));
-                y.set(to + 2 * i + 1, new HalfFloat(a * s + b * c));
+                sum += squares[i];
             }
+            float by = 1.0f / TornadoMath.sqrt(sum / 128 + 1e-6f);
+            a = a * by * scale.get(2 * pair);
+            b = b * by * scale.get(2 * pair + 1);
+            float c = cos.get((first + word) * 64 + pair);
+            float s = sin.get((first + word) * 64 + pair);
+            int to = (first * heads + head) * 128 + 2 * pair;
+            y.set(to, new HalfFloat(a * c - b * s));
+            y.set(to + 1, new HalfFloat(a * s + b * c));
         }
     }
 
