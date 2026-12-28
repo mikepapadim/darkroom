@@ -93,9 +93,8 @@ final class Painter {
                 if (FUSED && !tooWide(TEXT + patches)) {
                     Tensor ofPicture = linear(moved(x, forPicture[0], forPicture[1]), at + "img_attn.qkv");
                     Tensor ofText = linear(moved(text, forText[0], forText[1]), at + "txt_attn.qkv");
-                    Tensor seen = seen(Tensor.cat(1, turned(ofText, 0, at + "txt_attn.", turn, 0), turned(ofPicture, 0, at + "img_attn.", turn, TEXT)),
-                            Tensor.cat(1, turned(ofText, 1, at + "txt_attn.", turn, 0), turned(ofPicture, 1, at + "img_attn.", turn, TEXT)),
-                            Tensor.cat(1, Kernels.columns(ofText, 2 * WIDTH, HEADS), Kernels.columns(ofPicture, 2 * WIDTH, HEADS))).toFloat().reshape(1, TEXT + patches, WIDTH);
+                    Tensor seen = seen(turned(ofText, ofPicture, 0, at, turn), turned(ofText, ofPicture, 1, at, turn), Kernels.columns(ofText, ofPicture, 2 * WIDTH, HEADS))
+                            .toFloat().reshape(1, TEXT + patches, WIDTH);
                     x = x.add(linear(seen.narrow(1, TEXT, patches), at + "img_attn.proj").mul(forPicture[2]));
                     text = text.add(linear(seen.narrow(1, 0, TEXT), at + "txt_attn.proj").mul(forText[2]));
                     x = x.add(think(moved(x, forPicture[3], forPicture[4]), at + "img_mlp.").mul(forPicture[5]));
@@ -121,7 +120,7 @@ final class Painter {
                 }
                 if (FUSED && !tooWide(x.dim(1))) {
                     Tensor wide = linear(moved(x, forBoth[0], forBoth[1]), at + "linear1");
-                    Tensor seen = seen(turned(wide, 0, at, turn, 0), turned(wide, 1, at, turn, 0), Kernels.columns(wide, 2 * WIDTH, HEADS));
+                    Tensor seen = seen(turned(wide, 0, at, turn), turned(wide, 1, at, turn), Kernels.columns(wide, 2 * WIDTH, HEADS));
                     x = x.add(linear(Kernels.besideGated(seen, wide), at + "linear2").mul(forBoth[2]));
                     continue;
                 }
@@ -186,9 +185,17 @@ final class Painter {
     }
 
     /** Questions (0) or keys (1) out of a table that has them side by side, ready for {@link #seen}. */
-    private Tensor turned(Tensor wide, int which, String at, Tensor[] turn, int firstPlace) {
-        Tensor scale = weights.get(at + "norm." + (which == 0 ? "query" : "key") + "_norm.scale").to(DType.F32);
-        return Kernels.turned(wide, which * WIDTH, scale, turn[0], turn[1], firstPlace, HEADS);
+    private Tensor turned(Tensor wide, int which, String at, Tensor[] turn) {
+        return Kernels.turned(wide, which * WIDTH, scale(at + "norm.", which), turn[0], turn[1], HEADS);
+    }
+
+    /** The same, with the words of the prompt above the patches of the picture. */
+    private Tensor turned(Tensor ofText, Tensor ofPicture, int which, String at, Tensor[] turn) {
+        return Kernels.turned(ofText, ofPicture, which * WIDTH, scale(at + "txt_attn.norm.", which), scale(at + "img_attn.norm.", which), turn[0], turn[1], HEADS);
+    }
+
+    private Tensor scale(String norm, int which) {
+        return weights.get(norm + (which == 0 ? "query" : "key") + "_norm.scale").to(DType.F32);
     }
 
     private static Tensor seen(Tensor q, Tensor k, Tensor v) {
