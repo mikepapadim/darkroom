@@ -72,12 +72,13 @@ public class Studio {
      * @param count  how many drafts to make, with seeds that follow each other
      * @param painter "moss" for MOSS-Image, anything else for FLUX.2; only FLUX.2 can change or enlarge a picture, also those of MOSS-Image
      * @param id     any text that is new for each order, to stop it by
+     * @param mask   the part of the earlier picture to paint anew, as in {@link Repaint}; the rest stays as it is
      */
-    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, String id) {
+    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, String id, String mask) {
     }
 
     /** What the thread of the GPU does for an order. */
-    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, boolean moss, String id) {
+    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, boolean moss, String id, float[] share) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -174,11 +175,15 @@ public class Studio {
         } catch (IOException e) {
             return Multi.createFrom().item(problem("This picture cannot be changed: Darkroom no longer has its patches."));
         }
+        float[] share = order.mask() == null || earlier == null || larger ? null : Repaint.share(order.mask(), frame);
+        if (order.mask() != null && share == null) {
+            return Multi.createFrom().item(problem("Mark the part of the picture that is to be painted again."));
+        }
         String prompt = words;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
         boolean moss = "moss".equals(order.painter()) && earlier == null;
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
-        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id());
+        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id(), share);
         if (closing.get()) {
             return Multi.createFrom().item(problem("Darkroom is closing."));
         }
@@ -489,7 +494,7 @@ public class Studio {
         }
         int length = job.moss() ? read.length / MossReader.WIDTH : PromptReader.LENGTH;
         Tensor words = Tensor.persistent(Tensor.of(read, 1, length, read.length / length));
-        Tensor before = job.earlier() == null ? null : Tensor.persistent(Tensor.of(job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
+        Tensor before = job.earlier() == null || job.share() != null && Boolean.getBoolean("repaint.alone") ? null : Tensor.persistent(Tensor.of(job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
         var painted = new float[job.count()][];
         try {
             for (int draft = 0; draft < job.count(); draft++) {
@@ -512,6 +517,9 @@ public class Studio {
         developer.develop(painted, job.frame().rows(), job.frame().cols(), (draft, pixels) -> {
             long seed = job.seed() + draft;
             BufferedImage image = Print.image(pixels, job.frame());
+            if (job.share() != null) {
+                image = Repaint.join(javax.imageio.ImageIO.read(GALLERY.resolve(job.from()).toFile()), image, job.share(), job.frame());
+            }
             String name = System.currentTimeMillis() + "-" + seed + ".png";
             String from = job.from() == null ? "" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
             Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed, job.moss());
@@ -568,14 +576,19 @@ public class Studio {
         for (int i = 0; i < x.length; i++) {
             x[i] = (float) random.nextGaussian();
         }
+        float[] noise = job.share() == null ? null : x.clone();
         float[] levels = job.moss() ? MossPainter.levels(STEPS) : Painter.levels(STEPS, patches);
         for (int step = 0; step < STEPS; step++) {
             Tensor noisy = Tensor.of(x, 1, patches, Painter.CHANNELS);
-            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, job.before(), words, levels[step])).toFloatArray();
+            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, before == null ? null : job.before(), words, levels[step])).toFloatArray();
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];
                 x[i] += (levels[step + 1] - levels[step]) * way[i];
+            }
+            if (job.share() != null) {
+                Repaint.hold(x, noise, job.earlier(), job.share(), levels[step + 1]);
+                Repaint.hold(guess, noise, job.earlier(), job.share(), 0);
             }
             tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(guess, frame.rows(), frame.cols())), null, seed, null, draft));
         }
