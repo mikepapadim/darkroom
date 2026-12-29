@@ -27,6 +27,9 @@ final class Flux3Layer {
     /** The gated numbers of a row. */
     private static final int INNER = 3 * WIDTH;
 
+    /** What a row thinks reaches 240,000, and 16 bits end at 65,504. So it is this much smaller until it is added to x. */
+    private static final float SMALLER = 32;
+
     private Flux3Layer() {
     }
 
@@ -81,11 +84,11 @@ final class Flux3Layer {
             Kernels.moved(e, x, by, moved, rows, WIDTH, 0, 0, second, third, 1e-6f);
             unpack(e, n.in(4), weight, WIDTH, 0);
             product(e, moved, weight, wide, rows, 2 * INNER, WIDTH);
-            e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Flux3Layer::beside, e.context(), seen, wide, beside, numbers, WIDTH, INNER));
+            e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Flux3Layer::beside, e.context(), seen, wide, beside, numbers, WIDTH, INNER, 1 / SMALLER));
             unpack(e, n.in(3), weight, both, 0);
             unpack(e, n.in(5), weight, both, WIDTH);
             product(e, beside, weight, moved, rows, WIDTH, both);
-            e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Flux3Layer::add, e.context(), x, moved, by, y, total, WIDTH, second, third));
+            e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Flux3Layer::add, e.context(), x, moved, by, y, total, WIDTH, second, third, SMALLER));
         }).build();
     }
 
@@ -130,24 +133,24 @@ final class Flux3Layer {
     }
 
     /** What the heads saw, and beside it the gated numbers. */
-    static void beside(KernelContext kc, HalfFloatArray seen, HalfFloatArray wide, HalfFloatArray y, int total, int width, int inner) {
+    static void beside(KernelContext kc, HalfFloatArray seen, HalfFloatArray wide, HalfFloatArray y, int total, int width, int inner, float times) {
         int i = Kernels.one(kc, total);
         int row = i / (width + inner);
         int col = i % (width + inner);
         if (col < width) {
-            y.set(i, seen.get(row * width + col));
+            y.set(i, new HalfFloat(seen.get(row * width + col).getFloat32() * times));
         } else {
             int at = row * 2 * inner + col - width;
             float v = wide.get(at).getFloat32();
-            y.set(i, new HalfFloat(v / (1.0f + TornadoMath.exp(-v)) * wide.get(at + inner).getFloat32()));
+            y.set(i, new HalfFloat(v / (1.0f + TornadoMath.exp(-v)) * wide.get(at + inner).getFloat32() * times));
         }
     }
 
     /** Through the gate of each part. */
-    static void add(KernelContext kc, FloatArray x, HalfFloatArray more, HalfFloatArray by, FloatArray y, int total, int width, int second, int third) {
+    static void add(KernelContext kc, FloatArray x, HalfFloatArray more, HalfFloatArray by, FloatArray y, int total, int width, int second, int third, float times) {
         int i = Kernels.one(kc, total);
         int row = i / width;
         int part = row < second ? 0 : row < third ? 1 : 2;
-        y.set(i, x.get(i) + more.get(i).getFloat32() * by.get((3 * part + 2) * width + i % width).getFloat32());
+        y.set(i, x.get(i) + more.get(i).getFloat32() * times * by.get((3 * part + 2) * width + i % width).getFloat32());
     }
 }
