@@ -71,6 +71,10 @@ final class PromptReader {
     }
 
     private Tensor embed(int[] ids) {
+        float[] rows = weights.rows("token_embd.weight", ids);
+        if (rows != null) {
+            return Tensor.of(rows, 1, LENGTH, rows.length / LENGTH);
+        }
         return F.embedding(Tensor.of(ids, 1, LENGTH), Gguf.dequantize(weights.get("token_embd.weight")));
     }
 
