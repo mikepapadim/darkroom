@@ -51,6 +51,9 @@
     /* before and after: the earlier picture lies on top, cut at the handle */
     #paper #before { transition: none; clip-path: inset(0 calc(100% - var(--at, 50%)) 0 0); } #slide { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: ew-resize; } #slide[hidden] { display: none; }
     #print.pair::before { content: ""; z-index: 2; inset: 0 auto 0 calc(var(--at, 50%) - 1.5px); width: 3px; background: #fff; box-shadow: 0 0 14px #0009; pointer-events: none; } #slide:focus-visible { outline: 0; opacity: 0; } #print:has(#slide:focus-visible) { outline: 2px solid var(--red); outline-offset: 2px; }
+    /* a film from one picture to another */
+    #reel { position: absolute; inset: 0; width: 100%; height: 100%; } #reel[hidden] { display: none; } #print:fullscreen #reel { object-fit: contain; }
+    #wall.pick button { opacity: 1; box-shadow: 0 0 0 2px var(--red); } #wall.pick button:disabled { opacity: .15; box-shadow: none; }
     /* the brush: what it covers is painted anew */
     #paint { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .6; cursor: crosshair; touch-action: none; } #paint[hidden] { display: none; }
     #mark { background: var(--raised); font-weight: 600; font-size: 14px; padding: 0 14px; border-radius: 13px; white-space: nowrap; } #mark[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--red); }
@@ -89,7 +92,7 @@
         <div id="ideas"></div>
     </section>
     <section id="stage">
-        <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""><img id="before" alt=""><input id="slide" type="range" min="0" max="100" value="50" step="0.5" hidden aria-label="Before and after"><canvas id="paint" hidden></canvas><div id="sheet" hidden></div></div></div>
+        <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""><img id="before" alt=""><input id="slide" type="range" min="0" max="100" value="50" step="0.5" hidden aria-label="Before and after"><canvas id="paint" hidden></canvas><canvas id="reel" hidden></canvas><div id="sheet" hidden></div></div></div>
         <div id="steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div id="status" role="status"></div>
         <div id="story"></div>
@@ -144,10 +147,62 @@
     }
     // the earlier picture and the changed one, with a line to drag between them
     function pair(before) {
+        $('reel').hidden = true; reel = null;
         $('print').classList.toggle('pair', !!before); $('before').classList.toggle('on', !!before); $('slide').hidden = !before;
         if (before) { $('before').src = before; $('slide').value = 50; $('print').style.setProperty('--at', '50%'); }
     }
     $('slide').oninput = () => $('print').style.setProperty('--at', $('slide').value + '%');
+    // a film: the pictures on the way from one to another, with a short cross-fade from each to the next
+    let reel = null;
+    const HOLD = .9, NEXT = .5, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const CLIP = window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+    const load = src => new Promise((done, failed) => { const i = new Image(); i.onload = () => done(i); i.onerror = failed; i.src = src; });
+    function frame(canvas, pictures, t) {
+        const c = canvas.getContext('2d'), {width: w, height: h} = canvas, at = Math.min(pictures.length - 1, Math.max(0, (t - HOLD) / NEXT)), i = Math.floor(at), part = at - i;
+        c.globalAlpha = 1; c.drawImage(pictures[i], 0, 0, w, h);
+        if (part) { c.globalAlpha = part * part * (3 - 2 * part); c.drawImage(pictures[i + 1], 0, 0, w, h); c.globalAlpha = 1; }
+    }
+    const long = pictures => 2 * HOLD + (pictures.length - 1) * NEXT;
+    // there and back, until something else is shown
+    function play(pictures) {
+        const canvas = $('reel'), mine = reel = {pictures, at: still ? long(pictures) / 2 : 0, on: !still}; let last;
+        canvas.width = pictures[0].naturalWidth; canvas.height = pictures[0].naturalHeight; canvas.hidden = false;
+        (function next(now) {
+            if (reel !== mine) return;
+            if (mine.on && last) mine.at += (now - last) / 1000;
+            last = now;
+            const all = long(pictures), t = mine.at % (2 * all); frame(canvas, pictures, t < all ? t : 2 * all - t);
+            requestAnimationFrame(next);
+        })(performance.now());
+    }
+    async function save(pictures, button) {
+        const even = v => Math.round(v / 2) * 2, scale = Math.min(1, 1280 / Math.max(pictures[0].naturalWidth, pictures[0].naturalHeight));
+        const canvas = Object.assign(document.createElement('canvas'), {width: even(pictures[0].naturalWidth * scale), height: even(pictures[0].naturalHeight * scale)}), c = canvas.getContext('2d');
+        const draw = t => {
+            frame(canvas, pictures, t);
+            const size = Math.round(Math.max(13, Math.min(canvas.width, canvas.height) / 38));
+            c.font = `600 ${size}px Figtree, sans-serif`; c.fillStyle = '#fff'; c.shadowColor = '#000'; c.shadowBlur = size / 2; c.fillText('AI-generated, painted by Java, Darkroom', size, canvas.height - size); c.shadowBlur = 0;
+        };
+        button.disabled = true;
+        try {
+            draw(0);
+            const recorder = new MediaRecorder(canvas.captureStream(30), {mimeType: CLIP, videoBitsPerSecond: 8e6}), parts = [], end = new Promise(done => recorder.onstop = done), all = long(pictures);
+            recorder.ondataavailable = e => parts.push(e.data); recorder.start();
+            const from = performance.now();
+            await new Promise(done => (function next() { const t = (performance.now() - from) / 1000; draw(Math.min(t, all)); button.textContent = 'Filming, ' + Math.max(0, Math.ceil(all - t)) + ' s'; t < all ? requestAnimationFrame(next) : done(); })());
+            recorder.stop(); await end;
+            const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob(parts, {type: CLIP.split(';')[0]})), download: 'darkroom-film-' + Date.now() + (CLIP.includes('mp4') ? '.mp4' : '.webm')});
+            a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); button.textContent = 'Save film';
+        } catch (e) { button.textContent = 'No film: ' + e.message; }
+        button.disabled = false;
+    }
+    // the second picture of a film is chosen on the wall
+    let first = null;
+    function pick(name) {
+        first = name; $('wall').classList.toggle('pick', !!name);
+        for (const b of $('wall').children) { const i = b.firstChild; b.disabled = !!name && (b.name === name || !b.can || i.naturalWidth !== $('sharp').naturalWidth || i.naturalHeight !== $('sharp').naturalHeight); }
+        if (name) { brush(false); $('status').textContent = [...$('wall').children].some(b => !b.disabled) ? 'Choose the picture where the film ends, below.' : 'A film needs a second picture of the same size and shape.'; }
+    }
     // the sheet of drafts: choose one to see it large
     let drafts = [];
     function lay(count) {
@@ -165,7 +220,7 @@
     }
     function choose() { const one = $('sheet').querySelector('img'); shape(one.naturalWidth / one.naturalHeight); pair(null); tell(null); changeable(null); $('sheet').hidden = false; for (const b of $('sheet').children) b.disabled = false; $('status').textContent = 'Choose a draft.'; }
     function open(name, can, small) {
-        const url = 'api/picture/' + name; pair(null); show($('sharp'), url, false); saved(url, name, '', small); changeable(can ? name : null);
+        const url = 'api/picture/' + name; pair(null); pick(null); show($('sharp'), url, false); saved(url, name, '', small, can); changeable(can ? name : null);
     }
     let current = null, little = false; // the picture on the paper, and whether it can be printed large
     function changeable(name) { current = name; $('change').hidden = !name; brush(false); }
@@ -205,8 +260,8 @@
         // the newest picture greets you
         $('wall').replaceChildren(...(await (await fetch('api/pictures')).json()).map(({name, changeable: can, small}) => {
             const b = document.createElement('button'), i = new Image();
-            i.src = 'api/picture/' + name; i.loading = 'lazy'; i.alt = 'Earlier picture'; b.append(i);
-            b.onclick = () => { if (!$('go').disabled) { if (!drafts.includes(name)) lay(0); $('sheet').hidden = true; open(name, can, small); } };
+            i.src = 'api/picture/' + name; i.alt = 'Earlier picture'; b.append(i); b.name = name; b.can = can;
+            b.onclick = () => { if (!$('go').disabled && first) make({from: first, to: name}); else if (!$('go').disabled) { if (!drafts.includes(name)) lay(0); $('sheet').hidden = true; open(name, can, small); } };
             return b;
         }));
         if (!$('sharp').src && !$('go').disabled && $('sheet').hidden) $('wall').firstChild?.click();
@@ -236,13 +291,14 @@
         }));
     }
     let telling = null;
-    function saved(url, name, text, small) {
+    function saved(url, name, text, small, can) {
         tell(name);
         little = small;
         const a = Object.assign(document.createElement('a'), {href: url, download: 'darkroom-' + name, textContent: 'Save'});
         const more = [];
         if (small) more.push(Object.assign(document.createElement('button'), {className: 'main', textContent: 'Print it large', onclick: () => { if (!$('go').disabled) make({from: name, larger: true, seed: +/-(\d+)/.exec(name)[1]}); }}));
         if (drafts.includes(name)) more.push(Object.assign(document.createElement('button'), {textContent: 'All drafts', onclick: choose}));
+        if (current === name || can) more.push(Object.assign(document.createElement('button'), {textContent: 'Film', title: 'Turn this picture into another one, and watch', onclick: () => { if (!$('go').disabled) pick(name); }}));
         $('status').replaceChildren(text, ...more, a, Object.assign(document.createElement('button'), {textContent: 'Full screen', onclick: () => $('print').requestFullscreen()}));
     }
     // lights up what is at work, and leaves the time it took
@@ -327,30 +383,36 @@
         $('go').hidden = true; $('stop').hidden = $('stop').disabled = false; $('stop').textContent = 'Stop'; if (keys) $('stop').focus();
         const began = performance.now(); let now = 'Starting'; line(order.painter === 'moss');
         $('go').disabled = $('describe').disabled = true;
-        const earlier = order.from && 'api/picture/' + order.from; pair(null); brush(false); $('mark').disabled = true; tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
+        const earlier = order.from && 'api/picture/' + order.from; pair(null); brush(false); pick(null); $('mark').disabled = true; tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
         if (!earlier) for (const img of [$('rough'), $('sharp')]) img.classList.remove('on'); // a change starts from the picture you see
         rest('s-read', 's-paint', 's-develop'); $('paper').classList.remove('wet'); document.body.classList.add('working'); progress(-1);
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
         try {
             const seed = $('seed').value.trim();
             const answer = await fetch('api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({seed: /^\d+$/.test(seed) ? +seed : null, ...order})});
-            let end, stopped;
+            let end, stopped; const between = [];
             await lines(answer, news => {
                 if (news.problem) throw new Error(news.problem);
                 if (news.stage === 'Stopped') { stopped = true; return; }
-                const which = order.count ? ' draft ' + (news.draft + 1) : '';
-                now = news.stage === 'Painting' ? 'Painting' + which + ', step ' + Math.min(4, news.step + 1) + ' of 4' : news.stage === 'Developing' ? news.stage + which : news.stage;
+                if (order.to && news.preview && news.stage !== 'Painting') { between[news.draft] = news.preview; if (news.stage === 'Done') end = news; }
+                const which = order.count ? ' draft ' + (news.draft + 1) : order.to ? ' picture ' + (news.draft + 1) + ' of 7' : '';
+                now = order.to && news.stage === 'Painting' ? news.stage + which : news.stage === 'Painting' ? 'Painting' + which + ', step ' + Math.min(4, news.step + 1) + ' of 4' : news.stage === 'Developing' ? news.stage + which : news.stage;
                 if (news.stage !== 'Developed') work({'Reading your words': 's-read', 'Painting': 's-paint', 'Developing': 's-develop'}[news.stage] || null);
-                progress(news.stage === 'Painting' ? 1 + (order.count ? news.draft : Math.min(3, news.step)) : {'Reading your words': 0, 'Developing': 5, 'Developed': 5}[news.stage] ?? -1);
+                progress(news.stage === 'Painting' ? 1 + (order.to ? Math.floor(news.draft / 2) : order.count ? news.draft : Math.min(3, news.step)) : {'Reading your words': 0, 'Developing': 5, 'Developed': 5}[news.stage] ?? -1);
                 if (news.preview) order.count ? draft(news.draft, news.preview, true) : show($('rough'), news.preview, true);
                 if (news.file) { end = news; if (order.count) { draft(news.draft, 'api/picture/' + news.file, false); drafts[news.draft] = news.file; } }
             });
             if (stopped) throw new Error('Stopped.');
             if (!end) throw new Error('No picture came back.');
             clearInterval(clock);
-            if (order.count) { choose(); $('status').textContent = end.seconds + ' s. Choose a draft.'; } else {
+            if (order.to) {
+                const pictures = await Promise.all([earlier, ...between, 'api/picture/' + order.to].map(load));
+                show($('sharp'), 'api/picture/' + order.to, false); changeable(null); play(pictures);
+                const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick});
+                $('status').replaceChildren(end.seconds + ' s', ...(CLIP ? [Object.assign(button('Save film', e => save(pictures, e.target)), {className: 'main'})] : []), button(still ? 'Play' : 'Pause', e => { if (reel) e.target.textContent = (reel.on = !reel.on) ? 'Pause' : 'Play'; }), button('Full screen', () => $('print').requestFullscreen()));
+            } else if (order.count) { choose(); $('status').textContent = end.seconds + ' s. Choose a draft.'; } else {
                 show($('sharp'), 'api/picture/' + end.file, false); pair(earlier); changeable(end.file); $('how').value = '';
-                saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed, order.from ? little && !order.larger : order.size < 1024);
+                saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed, order.from ? little && !order.larger : order.size < 1024, true);
             }
             wall();
         } catch (e) {

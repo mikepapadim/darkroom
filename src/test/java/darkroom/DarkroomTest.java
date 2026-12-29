@@ -194,6 +194,38 @@ class DarkroomTest {
     }
 
     @Test
+    void filmGoesFromOnePictureToTheOther() {
+        double before = 0;
+        for (int i = 0; i < Morph.BETWEEN; i++) {
+            assertTrue(Morph.part(i) > before);
+            before = Morph.part(i);
+        }
+        assertTrue(before < 1);
+        assertEquals(0.5, Morph.part(Morph.BETWEEN / 2));
+
+        var random = new java.util.Random(1);
+        var a = new float[10_000];
+        var b = new float[10_000];
+        for (int i = 0; i < a.length; i++) {
+            a[i] = (float) random.nextGaussian();
+            b[i] = (float) random.nextGaussian();
+        }
+        assertArrayEquals(a, Morph.arc(a, b, 0), 1e-6f);
+        assertArrayEquals(b, Morph.arc(a, b, 1), 1e-6f);
+        assertArrayEquals(a, Morph.arc(a, a, 0.3), 1e-5f);
+        double loud = 0;
+        double line = 0;
+        for (float v : Morph.arc(a, b, 0.5)) {
+            loud += v * v / a.length;
+        }
+        for (float v : Morph.line(a, b, 0.5)) {
+            line += v * v / a.length;
+        }
+        assertEquals(1, loud, 0.05);
+        assertEquals(0.5, line, 0.05);
+    }
+
+    @Test
     void unpacksNumbersOfSixBits() {
         var packed = java.nio.ByteBuffer.allocate(210).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         packed.putShort(208, Float.floatToFloat16(0.5f));

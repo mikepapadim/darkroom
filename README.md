@@ -90,6 +90,16 @@ Left: the pictures before. "A sleeping ginger cat lying on the wooden table" ove
 Pixels that are not marked stay exactly as they were, but for a soft edge of about 40 pixels. The painter sees the picture with a hole in it, so it knows the
 place; after each of its four steps, the rest of the picture is put back. In a picture of 512 x 512 this took 5.9 and 8 s on an RTX 3070.
 
+## A film from one picture to another
+
+Press "Film" under a picture, choose another one of the same size and shape, and Java paints seven pictures on the way from one to the other.
+
+![A cabin by a lake turns into a kitchen: a table with bread appears on the shore, then a room closes around it, with the mountains still in the window](media/film.gif)
+
+This is no cross-fade of two pictures. Both are blended under noise, and their descriptions too, and the painter clears that up into something that could be a
+picture of its own. The film starts and ends with the very pictures you chose. "Save film" makes a clip of 6 s in your browser, with a line that says it is
+AI-generated. For 512 x 512 it took 19.9 s on an RTX 3070, for two pictures made in an earlier run of the program.
+
 ## Every picture remembers
 
 Click an earlier picture to see its words. "Use again" puts back its words, seed and size, and the same three gave the same picture, pixel for pixel, on the
