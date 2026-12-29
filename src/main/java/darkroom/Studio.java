@@ -236,7 +236,7 @@ public class Studio {
     public Multi<News> enlarge(Larger order) {
         Print.Made made;
         try {
-            if (order.from() == null || !named(order.from())) {
+            if (order.from() == null || !named(order.from()) || !java.nio.file.Files.exists(GALLERY.resolve(order.from()))) {
                 throw new IOException("not a picture");
             }
             made = Print.made(GALLERY.resolve(order.from()));
