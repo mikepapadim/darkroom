@@ -62,8 +62,8 @@ final class Flux3Painter {
         return "single_blocks." + i + ".";
     }
 
-    /** Some rows of one kind: where they are, and the time as this kind is told it. */
-    private record Part(Kind kind, Tensor x, Tensor[] turn, Tensor time) {
+    /** Some rows of one kind: where they are, and the noise level as this kind is told it. */
+    private record Part(Kind kind, Tensor x, Tensor[] turn, float level) {
     }
 
     /** Noise levels from 1 to 0. */
@@ -87,35 +87,32 @@ final class Flux3Painter {
         Tensor[] ofWords = turns.computeIfAbsent(List.of(words), _ -> Painter.turns(words, 10_000, w -> new double[] {0, 0, 0, w}));
         Tensor[] ofPicture = turns(frame, 0);
         return Grad.inference(() -> {
-            Tensor after = time(next, "ref_time_in");
-            Tensor clean = time(0, "time_in").add(after).silu();
-            Tensor now = time(level, "time_in").add(after).silu();
             var parts = new ArrayList<Part>();
-            parts.add(alone(Kind.WORDS, weights.linear(prompt, "txt_in.weight"), ofWords, clean));
-            parts.add(alone(Kind.PICTURE, dense(noisy, "emb_in.image"), ofPicture, now));
+            parts.add(alone(Kind.WORDS, weights.linear(prompt, "txt_in.weight"), ofWords, 0, next));
+            parts.add(alone(Kind.PICTURE, dense(noisy, "emb_in.image"), ofPicture, level, next));
             if (earlier != null) {
-                parts.add(alone(Kind.EARLIER, dense(earlier, "emb_in.image_cond"), turns(before, -1), clean));
+                parts.add(alone(Kind.EARLIER, dense(earlier, "emb_in.image_cond"), turns(before, -1), 0, next));
             }
-            Tensor x = together(parts).narrow(1, words, frame.patches());
-            Tensor[] last = dense(now, "final_layer.image.adaLN_modulation.1").reshape(1, 1, 2 * WIDTH).chunk(2, 2);
+            Tensor x = together(parts, next).narrow(1, words, frame.patches());
+            Tensor[] last = told(level, next, "final_layer.image.adaLN_modulation.1").reshape(1, 1, 2 * WIDTH).chunk(2, 2);
             return dense(Painter.moved(x, last[0], last[1]), "final_layer.image.linear");
         });
     }
 
     /** The layers in which one kind sees only itself. */
-    private Part alone(Kind kind, Tensor x, Tensor[] turn, Tensor time) {
-        Tensor by = by("early_stream_modulations.", kind, time);
+    private Part alone(Kind kind, Tensor x, Tensor[] turn, float level, float next) {
+        Tensor by = by("early_stream_modulations.", kind, level, next);
         for (int i = 0; i < ALONE; i++) {
             x = layer(x, by, kind.layer(i), turn, x.dim(1), x.dim(1));
         }
-        return new Part(kind, x, turn, time);
+        return new Part(kind, x, turn, level);
     }
 
     /** The layers in which all see each other. */
-    private Tensor together(List<Part> parts) {
+    private Tensor together(List<Part> parts, float next) {
         Tensor x = joined(parts, Part::x);
         Tensor[] turn = {joined(parts, p -> p.turn()[0]), joined(parts, p -> p.turn()[1])};
-        Tensor by = joined(parts, p -> by("single_stream_modulations.", p.kind(), p.time()));
+        Tensor by = joined(parts, p -> by("single_stream_modulations.", p.kind(), p.level(), next));
         int second = parts.get(0).x().dim(1);
         int third = second + parts.get(1).x().dim(1);
         for (int i = 0; i < TOGETHER; i++) {
@@ -145,12 +142,27 @@ final class Flux3Painter {
     }
 
     /** Shift, scale and gate, a row each. */
-    private Tensor by(String set, Kind kind, Tensor time) {
-        return dense(time, set + kind.name + ".lin").reshape(1, 3, WIDTH);
+    private Tensor by(String set, Kind kind, float level, float next) {
+        return told(level, next, set + kind.name + ".lin").reshape(1, 3, WIDTH);
     }
 
-    private Tensor time(float level, String name) {
-        return dense(dense(Painter.clock(level), name + ".in_layer").silu(), name + ".out_layer");
+    private final Map<List<Object>, float[]> told = new HashMap<>();
+
+    /** What a layer says that only knows the noise levels of this step. Every picture has the same few. */
+    private Tensor told(float level, float next, String name) {
+        float[] numbers = told.computeIfAbsent(List.of(name, level, next), _ -> {
+            float[] time = time(level, "time_in");
+            float[] after = time(next, "ref_time_in");
+            for (int i = 0; i < time.length; i++) {
+                time[i] += after[i];
+            }
+            return weights.row(Painter.silu(time), name);
+        });
+        return Tensor.of(numbers, 1, numbers.length);
+    }
+
+    private float[] time(float level, String name) {
+        return weights.row(Painter.silu(weights.row(Painter.clock(level), name + ".in_layer")), name + ".out_layer");
     }
 
     private Tensor dense(Tensor x, String name) {
