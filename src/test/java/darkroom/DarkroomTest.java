@@ -133,4 +133,52 @@ class DarkroomTest {
     void mossStartsFromPureNoiseAndEndsClean() {
         org.junit.jupiter.api.Assertions.assertArrayEquals(new float[] {1, 0.91f, 0.717f, 0.024f, 0}, MossPainter.levels(4), 1e-6f); // as the publishers' scheduler
     }
+
+    @Test
+    void repaintsOnlyThePart() {
+        var frame = Frame.of(256, "wide");
+        var mask = new StringBuilder("0".repeat(frame.patches()));
+        int middle = 6 * frame.cols() + 10;
+        mask.setCharAt(middle, '1');
+        float[] share = Repaint.share(mask.toString(), frame);
+        assertEquals(1, share[middle]);
+        assertEquals(2 / 3f, share[middle + 1], 1e-6);
+        assertEquals(1 / 3f, share[middle - 2 * frame.cols()], 1e-6);
+        assertEquals(0, share[middle + 3]);
+
+        var known = new float[frame.patches() * 2];
+        var noise = new float[known.length];
+        var x = new float[known.length];
+        java.util.Arrays.fill(known, 4);
+        java.util.Arrays.fill(noise, 8);
+        Repaint.hold(x, noise, known, share, 0.25f);
+        assertEquals(5, x[0]);
+        assertEquals(0, x[2 * middle]);
+        float[] seen = Repaint.hole(known, share);
+        assertEquals(0, seen[2 * middle + 1]);
+        assertEquals(4, seen[2 * middle + 2]);
+
+        var before = new java.awt.image.BufferedImage(frame.width(), frame.height(), java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var after = new java.awt.image.BufferedImage(frame.width(), frame.height(), java.awt.image.BufferedImage.TYPE_INT_RGB);
+        before.setRGB(3, 3, 0x123456);
+        for (int y = 0; y < frame.height(); y++) {
+            for (int c = 0; c < frame.width(); c++) {
+                after.setRGB(c, y, 0xffffff);
+            }
+        }
+        var joined = Repaint.join(before, after, share, frame);
+        assertEquals(0x123456, joined.getRGB(3, 3) & 0xffffff);
+        assertEquals(0, joined.getRGB(frame.width() - 1, frame.height() - 1) & 0xffffff);
+        assertEquals(0xff, joined.getRGB(10 * 16 + 8, 6 * 16 + 8) & 0xff, 1);
+    }
+
+    @Test
+    void repaintNeedsAPartOfThePicture() {
+        var frame = Frame.of(256, "square");
+        assertNull(Repaint.share("0".repeat(frame.patches()), frame));
+        assertNull(Repaint.share("1", frame));
+        assertNull(Repaint.share("2" + "1".repeat(frame.patches() - 1), frame));
+        assertEquals("Fill the grey area with a red boat. Keep everything else as it is.", Repaint.ask("a red boat. "));
+        assertTrue(Repaint.ask(Repaint.NOTHING).contains("as if nothing had been there"));
+    }
 }

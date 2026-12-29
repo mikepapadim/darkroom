@@ -51,6 +51,10 @@
     /* before and after: the earlier picture lies on top, cut at the handle */
     #paper #before { transition: none; clip-path: inset(0 calc(100% - var(--at, 50%)) 0 0); } #slide { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: ew-resize; } #slide[hidden] { display: none; }
     #print.pair::before { content: ""; z-index: 2; inset: 0 auto 0 calc(var(--at, 50%) - 1.5px); width: 3px; background: #fff; box-shadow: 0 0 14px #0009; pointer-events: none; } #slide:focus-visible { outline: 0; opacity: 0; } #print:has(#slide:focus-visible) { outline: 2px solid var(--red); outline-offset: 2px; }
+    /* the brush: what it covers is painted anew */
+    #paint { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .6; cursor: crosshair; touch-action: none; } #paint[hidden] { display: none; }
+    #mark { background: var(--raised); font-weight: 600; font-size: 14px; padding: 0 14px; border-radius: 13px; white-space: nowrap; } #mark[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--red); }
+    #brush { display: flex; gap: 14px; align-items: center; justify-content: center; font-size: 14px; color: var(--dim); } #brush[hidden] { display: none; } #brush label { display: flex; gap: 8px; align-items: center; } #brush input { accent-color: var(--red); } #brush button { padding: 6px 14px; border-radius: 99px; font-weight: 600; }
     #wall { width: 100%; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 3px; margin-top: auto; } #wall button { flex: none; width: 76px; height: 76px; padding: 0; overflow: hidden; border-radius: 12px; opacity: .72; transition: opacity .2s; } #wall button:hover, #wall button:focus-visible { opacity: 1; } #wall img { width: 100%; height: 100%; object-fit: cover; display: block; }
     #machine { grid-area: machine; display: flex; flex-direction: column; gap: 14px; }
     #line, #monitor { background: #17110fd9; border-radius: 20px; padding: 14px; }
@@ -85,11 +89,13 @@
         <div id="ideas"></div>
     </section>
     <section id="stage">
-        <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""><img id="before" alt=""><input id="slide" type="range" min="0" max="100" value="50" step="0.5" hidden aria-label="Before and after"><div id="sheet" hidden></div></div></div>
+        <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""><img id="before" alt=""><input id="slide" type="range" min="0" max="100" value="50" step="0.5" hidden aria-label="Before and after"><canvas id="paint" hidden></canvas><div id="sheet" hidden></div></div></div>
         <div id="steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div id="status" role="status"></div>
         <div id="story"></div>
+        <div id="brush" hidden><label>Brush <input id="wide" type="range" min="3" max="30" value="11"></label><label><input id="erase" type="checkbox">Erase</label><button id="clear">Clear</button></div>
         <form id="change" hidden>
+            <button type="button" id="mark" aria-pressed="false" title="Paint over a part of the picture, and only that part is made again">Mark a part</button>
             <input id="how" aria-label="What to change in this picture" placeholder="Change it: make it winter, at night, a pencil drawing" maxlength="600" autocomplete="off"><button id="apply">Change it</button>
         </form>
         <div id="wall"></div>
@@ -162,7 +168,39 @@
         const url = 'api/picture/' + name; pair(null); show($('sharp'), url, false); saved(url, name, '', small); changeable(can ? name : null);
     }
     let current = null, little = false; // the picture on the paper, and whether it can be printed large
-    function changeable(name) { current = name; $('change').hidden = !name; }
+    function changeable(name) { current = name; $('change').hidden = !name; brush(false); }
+    // the brush marks the part that is to be painted again
+    const HOW = $('how').placeholder, PATCH = 16, FINE = 4; // the canvas has a point for each 4 x 4 pixels
+    function brush(on) {
+        const canvas = $('paint'), {naturalWidth: w, naturalHeight: h} = $('sharp');
+        $('mark').ariaPressed = on; canvas.hidden = $('brush').hidden = !on; $('erase').checked = false;
+        $('how').placeholder = on ? 'What belongs there? Say nothing to take it away' : HOW; $('apply').textContent = on ? 'Paint it' : 'Change it';
+        if (on) { pair(null); canvas.width = w / FINE; canvas.height = h / FINE; }
+    }
+    $('mark').onclick = () => { if (!$('go').disabled) brush($('paint').hidden); };
+    $('clear').onclick = () => $('paint').getContext('2d').clearRect(0, 0, $('paint').width, $('paint').height);
+    let stroke = null;
+    $('paint').onpointerdown = e => { if (e.button) return; $('paint').setPointerCapture(e.pointerId); stroke = null; dab(e); };
+    $('paint').onpointermove = e => { if (stroke) for (const at of e.getCoalescedEvents?.() || [e]) dab(at); };
+    $('paint').onpointerup = $('paint').onpointercancel = () => stroke = null;
+    function dab(e) {
+        const canvas = $('paint'), c = canvas.getContext('2d'), box = canvas.getBoundingClientRect();
+        const to = [(e.clientX - box.left) / box.width * canvas.width, (e.clientY - box.top) / box.height * canvas.height];
+        c.globalCompositeOperation = $('erase').checked ? 'destination-out' : 'source-over';
+        c.strokeStyle = '#ff4b33'; c.lineCap = c.lineJoin = 'round'; c.lineWidth = $('wide').value / 100 * Math.min(canvas.width, canvas.height);
+        c.beginPath(); c.moveTo(...(stroke || to)); c.lineTo(...to); c.stroke(); stroke = to;
+    }
+    // one letter for each patch of 16 x 16 pixels: 1 if a third of it or more is covered
+    function marked() {
+        const canvas = $('paint'), {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height), n = PATCH / FINE;
+        let mask = '';
+        for (let y = 0; y < canvas.height; y += n) for (let x = 0; x < canvas.width; x += n) {
+            let sum = 0;
+            for (let i = 0; i < n * n; i++) sum += data[((y + (i / n | 0)) * canvas.width + x + i % n) * 4 + 3];
+            mask += sum >= 255 * n * n / 3 ? '1' : '0';
+        }
+        return mask;
+    }
     async function wall() {
         // the newest picture greets you
         $('wall').replaceChildren(...(await (await fetch('api/pictures')).json()).map(({name, changeable: can, small}) => {
@@ -262,7 +300,13 @@
     $('painter').onchange = () => { store(chosen('painter')); if (!$('go').disabled) line(chosen('painter') === 'moss'); };
     if (store() === 'moss') { document.querySelector('[name=painter][value=moss]').checked = true; line(true); }
     $('size').onchange = () => $('go').textContent = document.querySelector('[name=size]:checked').value === '4' ? 'Make four drafts' : 'Make the picture';
-    $('change').onsubmit = e => { e.preventDefault(); if (!$('go').disabled && $('how').value.trim()) make({prompt: $('how').value, from: current}); };
+    $('change').onsubmit = e => {
+        e.preventDefault();
+        if ($('go').disabled) return;
+        const mask = $('paint').hidden ? null : marked();
+        if (mask && !mask.includes('1')) $('status').textContent = 'Paint over a part of the picture first.';
+        else if (mask || $('how').value.trim()) make({prompt: $('how').value, from: current, ...(mask && {mask})});
+    };
     let order = null;
     $('stop').onclick = () => { $('stop').disabled = true; $('stop').textContent = 'Stopping'; fetch('api/stop/' + order.id, {method: 'POST'}); };
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement && !$('stop').hidden && !$('stop').disabled) $('stop').click(); });
@@ -272,7 +316,7 @@
         $('go').hidden = true; $('stop').hidden = $('stop').disabled = false; $('stop').textContent = 'Stop'; if (keys) $('stop').focus();
         const began = performance.now(); let now = 'Starting'; line(order.painter === 'moss');
         $('go').disabled = $('describe').disabled = true;
-        const earlier = order.from && 'api/picture/' + order.from; pair(null); tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
+        const earlier = order.from && 'api/picture/' + order.from; pair(null); brush(false); $('mark').disabled = true; tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
         if (!earlier) for (const img of [$('rough'), $('sharp')]) img.classList.remove('on'); // a change starts from the picture you see
         rest('s-read', 's-paint', 's-develop'); $('paper').classList.remove('wet'); document.body.classList.add('working'); progress(-1);
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
@@ -305,7 +349,7 @@
         }
         const back = document.activeElement === $('stop'); $('stop').hidden = true; $('go').hidden = false;
         work(null); line(chosen('painter') === 'moss'); document.body.classList.remove('working');
-        $('go').disabled = $('describe').disabled = $('apply').disabled = false; if (back) $('go').focus();
+        $('go').disabled = $('describe').disabled = $('apply').disabled = $('mark').disabled = false; if (back) $('go').focus();
     }
     // ends the program; during a picture or a description it asks once more, on the button itself
     let closing = false, unsure;

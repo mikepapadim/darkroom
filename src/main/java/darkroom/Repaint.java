@@ -10,6 +10,15 @@ final class Repaint {
 
     private static final int EDGE = 2;
 
+    /** Stands for no words. */
+    static final String NOTHING = "Take this away";
+
+    /** What the painter is asked. It sees the part as a grey hole, see {@link #hole}. */
+    static String ask(String words) {
+        String what = words.equals(NOTHING) ? "what is around it, as if nothing had been there" : words.replaceAll("[.\\s]+$", "");
+        return "Fill the grey area with " + what + ". Keep everything else as it is.";
+    }
+
     private Repaint() {
     }
 
@@ -39,6 +48,18 @@ final class Repaint {
             }
         }
         return share;
+    }
+
+    /** The earlier picture as the painter sees it: with a grey hole where something new belongs, so that it knows the place. */
+    static float[] hole(float[] known, float[] share) {
+        var seen = known.clone();
+        int numbers = seen.length / share.length;
+        for (int i = 0; i < seen.length; i++) {
+            if (share[i / numbers] == 1) {
+                seen[i] = 0;
+            }
+        }
+        return seen;
     }
 
     /** Puts back the patches that stay, with as much noise as the others have at this level. */

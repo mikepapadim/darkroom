@@ -72,7 +72,7 @@ public class Studio {
      * @param count  how many drafts to make, with seeds that follow each other
      * @param painter "moss" for MOSS-Image, anything else for FLUX.2; only FLUX.2 can change or enlarge a picture, also those of MOSS-Image
      * @param id     any text that is new for each order, to stop it by
-     * @param mask   the part of the earlier picture to paint anew, as in {@link Repaint}; the rest stays as it is
+     * @param mask   the part of the earlier picture to paint anew, as in {@link Repaint}; the rest stays as it is. Without words, what is there goes away
      */
     public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, String id, String mask) {
     }
@@ -178,6 +178,9 @@ public class Studio {
         float[] share = order.mask() == null || earlier == null || larger ? null : Repaint.share(order.mask(), frame);
         if (order.mask() != null && share == null) {
             return Multi.createFrom().item(problem("Mark the part of the picture that is to be painted again."));
+        }
+        if (share != null && words.isEmpty()) {
+            words = Repaint.NOTHING;
         }
         String prompt = words;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
@@ -494,7 +497,7 @@ public class Studio {
         }
         int length = job.moss() ? read.length / MossReader.WIDTH : PromptReader.LENGTH;
         Tensor words = Tensor.persistent(Tensor.of(read, 1, length, read.length / length));
-        Tensor before = job.earlier() == null || job.share() != null && Boolean.getBoolean("repaint.alone") ? null : Tensor.persistent(Tensor.of(job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
+        Tensor before = job.earlier() == null ? null : Tensor.persistent(Tensor.of(job.share() != null ? Repaint.hole(job.earlier(), job.share()) : job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
         var painted = new float[job.count()][];
         try {
             for (int draft = 0; draft < job.count(); draft++) {
@@ -539,7 +542,8 @@ public class Studio {
 
     /** What the network has in mind after reading the words. */
     private float[] read(Job job, Consumer<News> tell) throws IOException {
-        String key = (job.moss() ? "moss " : "flux ") + job.prompt();
+        String prompt = job.share() == null ? job.prompt() : Repaint.ask(job.prompt());
+        String key = (job.moss() ? "moss " : "flux ") + prompt;
         float[] read = prompts.get(key);
         if (read == null) {
             long began = System.nanoTime();
@@ -548,12 +552,12 @@ public class Studio {
                 if (mossReader == null) {
                     mossReader = new MossReader(Files.MOSS_READER.path());
                 }
-                read = mossReader.read(job.prompt());
+                read = mossReader.read(prompt);
             } else {
                 if (reader == null) {
                     reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
                 }
-                read = reader.read(job.prompt()).toFloatArray();
+                read = reader.read(prompt).toFloatArray();
                 JitnnRuntime.reset();
             }
             if (prompts.size() >= 16) {
@@ -580,7 +584,7 @@ public class Studio {
         float[] levels = job.moss() ? MossPainter.levels(STEPS) : Painter.levels(STEPS, patches);
         for (int step = 0; step < STEPS; step++) {
             Tensor noisy = Tensor.of(x, 1, patches, Painter.CHANNELS);
-            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, before == null ? null : job.before(), words, levels[step])).toFloatArray();
+            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, job.before(), words, levels[step])).toFloatArray();
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];
