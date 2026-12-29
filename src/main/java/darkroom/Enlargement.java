@@ -108,7 +108,7 @@ final class Enlargement {
 
     /** The network needs 31 places of 16 pixels at least. */
     private static int padded(int side) {
-        return Math.max(Places.SEEN, Math.ceilDiv(side, 2 * POINT)) * 2 * POINT;
+        return Math.max(Nearby.SEEN, Math.ceilDiv(side, 2 * POINT)) * 2 * POINT;
     }
 
     private static float[] pad(float[] picture, int rows, int cols, int high, int wide) {
