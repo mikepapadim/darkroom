@@ -510,21 +510,25 @@ public class Studio {
             developer = new Developer(Files.DEVELOPER.path());
         }
         java.nio.file.Files.createDirectories(GALLERY);
-        for (int draft = 0; draft < job.count(); draft++) {
+        tell.accept(new News("Developing", STEPS, since(start), null, null, job.seed(), null, 0));
+        long[] last = {System.nanoTime()};
+        developer.develop(painted, job.frame().rows(), job.frame().cols(), (draft, pixels) -> {
             long seed = job.seed() + draft;
-            began = System.nanoTime();
-            tell.accept(new News("Developing", STEPS, since(start), null, null, seed, null, draft));
-            BufferedImage image = Print.image(developer.develop(painted[draft], job.frame().rows(), job.frame().cols()), job.frame());
-            JitnnRuntime.reset();
+            BufferedImage image = Print.image(pixels, job.frame());
             String name = System.currentTimeMillis() + "-" + seed + ".png";
             String from = job.from() == null ? "" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
             Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed, job.moss());
             keep(painted[draft], name);
             // "add a second moon" must not add a third one to the larger print
             java.nio.file.Files.writeString(wordsOf(name), job.from() == null || job.larger() ? job.prompt() : SAME);
-            monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
-            tell.accept(new News(draft == job.count() - 1 ? "Done" : "Developed", STEPS, since(start), null, name, seed, null, draft));
-        }
+            monitor.took("develop", "jitNN", "GPU", System.nanoTime() - last[0]);
+            last[0] = System.nanoTime();
+            boolean done = draft == job.count() - 1;
+            tell.accept(new News(done ? "Done" : "Developed", STEPS, since(start), null, name, seed, null, draft));
+            if (!done) {
+                tell.accept(new News("Developing", STEPS, since(start), null, null, seed + 1, null, draft + 1));
+            }
+        });
         LOG.infof("%d of %d x %d in %.1f s", job.count(), job.frame().width(), job.frame().height(), since(start));
     }
 

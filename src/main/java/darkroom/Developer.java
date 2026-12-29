@@ -73,36 +73,74 @@ final class Developer {
     }
 
     /** Patches [rows * cols, 128] to colours [3, 16 * rows, 16 * cols] from -1 to 1. */
-    float[] develop(float[] patches, int rows, int cols) {
-        // each patch holds 2 x 2 points with 32 numbers
-        float[] points = new float[patches.length];
-        for (int p = 0; p < rows * cols; p++) {
-            for (int c = 0; c < 128; c++) {
-                int y = p / cols * 2 + (c >> 1 & 1);
-                int x = p % cols * 2 + (c & 1);
-                points[((c >> 2) * rows * 2 + y) * cols * 2 + x] = patches[p * 128 + c] * spread[c] + mean[c];
-            }
-        }
+    float[] develop(float[] patches, int rows, int cols) throws IOException {
+        var pixels = new float[1][];
+        develop(new float[][] {patches}, rows, cols, (_, developed) -> pixels[0] = developed);
+        return pixels[0];
+    }
+
+    /** Hears of each picture as soon as it is developed. */
+    interface Developed {
+
+        void picture(int number, float[] pixels) throws IOException;
+    }
+
+    /**
+     * Several pictures of one shape. Each half of the decoder goes over all of them before the GPU is cleared, so its plan is built and its
+     * weights are copied only once.
+     */
+    void develop(float[][] pictures, int rows, int cols, Developed each) throws IOException {
         int h = rows * 2;
         int w = cols * 2;
         if (JitnnRuntime.onMetal()) {
-            return onMetal(points, h, w);
-        }
-        float[] x = Grad.inference(() -> {
-            Tensor p = conv(conv(Tensor.of(points, 1, 32, h, w), "post_quant_conv", 0), "decoder.conv_in", 1);
-            p = attention(residual(p, "decoder.mid_block.resnets.0."), "decoder.mid_block.attentions.0.");
-            return residual(p, "decoder.mid_block.resnets.1.");
-        }).toFloatArray();
-        JitnnRuntime.reset();
-        if (ON_GPU) {
-            try {
-                return enlarge(x, h, w);
-            } catch (RuntimeException e) {
-                LOG.warnf("Developing the slow way, since the fast one did not work (it needs cuDNN 9 and about 2.5 GB on the GPU): %s", e.getMessage());
+            for (int i = 0; i < pictures.length; i++) {
+                float[] pixels = onMetal(points(pictures[i], rows, cols), h, w);
                 JitnnRuntime.reset();
+                each.picture(i, pixels);
+            }
+            return;
+        }
+        var middles = new float[pictures.length][];
+        for (int i = 0; i < pictures.length; i++) {
+            float[] points = points(pictures[i], rows, cols);
+            middles[i] = Grad.inference(() -> {
+                Tensor p = conv(conv(Tensor.of(points, 1, 32, h, w), "post_quant_conv", 0), "decoder.conv_in", 1);
+                p = attention(residual(p, "decoder.mid_block.resnets.0."), "decoder.mid_block.attentions.0.");
+                return residual(p, "decoder.mid_block.resnets.1.");
+            }).toFloatArray();
+        }
+        JitnnRuntime.reset();
+        var kept = new HashMap<String, Tensor>();
+        try {
+            for (int i = 0; i < middles.length; i++) {
+                each.picture(i, enlarge(middles[i], h, w, kept));
+                middles[i] = null;
+            }
+        } finally {
+            clear(kept);
+        }
+    }
+
+    private static void clear(Map<String, Tensor> kept) {
+        kept.values().forEach(Tensor::release);
+        kept.clear();
+        JitnnRuntime.reset();
+    }
+
+    /** The large part of the decoder, the fast way if that works. */
+    private float[] enlarge(float[] middle, int h, int w, Map<String, Tensor> kept) {
+        // what is left of the picture before may be too much for the next one, so it gets a second try on a clear GPU
+        for (int attempt = kept.isEmpty() ? 1 : 0; ON_GPU && attempt < 2; attempt++) {
+            try {
+                return onGpu(middle, h, w, kept);
+            } catch (RuntimeException e) {
+                clear(kept);
+                if (attempt == 1) {
+                    LOG.warnf("Developing the slow way, since the fast one did not work (it needs cuDNN 9 and about 2.5 GB on the GPU): %s", e.getMessage());
+                }
             }
         }
-        var picture = new Planes(x, 512, h, w);
+        var picture = new Planes(middle, 512, h, w);
         for (int block = 0; block < 4; block++) {
             String at = "decoder.up_blocks." + block + ".";
             for (int i = 0; i < 3; i++) {
@@ -115,30 +153,38 @@ final class Developer {
         return normalised(picture, "decoder.conv_norm_out", "decoder.conv_out").values();
     }
 
-    /** The large part of the decoder, in 16 bits and without leaving the GPU. */
-    private float[] enlarge(float[] middle, int h, int w) {
-        var kept = new HashMap<String, Tensor>();
-        try {
-            Tensor pixels = Grad.inference(() -> {
-                Tensor x = Tensor.of(middle, 1, 512, h, w).half();
-                for (int block = 0; block < 4; block++) {
-                    String at = "decoder.up_blocks." + block + ".";
-                    for (int i = 0; i < 3; i++) {
-                        String layer = at + "resnets." + i + ".";
-                        Tensor y = halfConv(halfNorm(x, layer + "norm1", kept), layer + "conv1", kept);
-                        y = halfConv(halfNorm(y, layer + "norm2", kept), layer + "conv2", kept);
-                        x = halfSum(y, weights.containsKey(layer + "conv_shortcut.weight") ? halfConv(x, layer + "conv_shortcut", kept) : x);
-                    }
-                    if (block < 3) {
-                        x = halfConv(Kernels.twice(x), at + "upsamplers.0.conv", kept);
-                    }
-                }
-                return halfConv(halfNorm(x, "decoder.conv_norm_out", kept), "decoder.conv_out", kept).to(DType.F32);
-            });
-            return pixels.toFloatArray();
-        } finally {
-            kept.values().forEach(Tensor::release);
+    private float[] points(float[] patches, int rows, int cols) {
+        // each patch holds 2 x 2 points with 32 numbers
+        float[] points = new float[patches.length];
+        for (int p = 0; p < rows * cols; p++) {
+            for (int c = 0; c < 128; c++) {
+                int y = p / cols * 2 + (c >> 1 & 1);
+                int x = p % cols * 2 + (c & 1);
+                points[((c >> 2) * rows * 2 + y) * cols * 2 + x] = patches[p * 128 + c] * spread[c] + mean[c];
+            }
         }
+        return points;
+    }
+
+    /** The large part of the decoder, in 16 bits and without leaving the GPU. */
+    private float[] onGpu(float[] middle, int h, int w, Map<String, Tensor> kept) {
+        Tensor pixels = Grad.inference(() -> {
+            Tensor x = Tensor.of(middle, 1, 512, h, w).half();
+            for (int block = 0; block < 4; block++) {
+                String at = "decoder.up_blocks." + block + ".";
+                for (int i = 0; i < 3; i++) {
+                    String layer = at + "resnets." + i + ".";
+                    Tensor y = halfConv(halfNorm(x, layer + "norm1", kept), layer + "conv1", kept);
+                    y = halfConv(halfNorm(y, layer + "norm2", kept), layer + "conv2", kept);
+                    x = halfSum(y, weights.containsKey(layer + "conv_shortcut.weight") ? halfConv(x, layer + "conv_shortcut", kept) : x);
+                }
+                if (block < 3) {
+                    x = halfConv(Kernels.twice(x), at + "upsamplers.0.conv", kept);
+                }
+            }
+            return halfConv(halfNorm(x, "decoder.conv_norm_out", kept), "decoder.conv_out", kept).to(DType.F32);
+        });
+        return pixels.toFloatArray();
     }
 
     /** The whole decoder on a Mac, in 16 bits. The channels of a point lie beside each other there: [1, rows, cols, channels]. */
