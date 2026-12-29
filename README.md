@@ -183,7 +183,7 @@ shapes, drafts, a change and a large print.
 
 ## How it works
 
-A picture is a grid of patches of 16 x 16 pixels, with 128 numbers each. It starts as noise.
+A picture is a grid of patches of 16 x 16 pixels, with 128 numbers each. It starts as noise. There is [a drawing](#who-works-when-and-where) of all this below.
 
 1. [`PromptReader`](src/main/java/darkroom/PromptReader.java) reads the prompt with Qwen3 4B. It does not want an answer: it takes what the network has in
    mind after layers 9, 18 and 27.
@@ -277,6 +277,31 @@ fits beside a desktop that uses 1.2 GB. It took 32.2 s, and 26.9 s for the next 
 | A description, on the CPU | 3.4 s, and 8.7 s while the GPU painted |
 
 With jitNN's own Metal kernels, a step of the painter took 39 s and developing 14 s. "Stop" waits for the step it is at, here up to 10 s, and longer for a change.
+
+## Who works when, and where
+
+![Three lanes, for the page, the CPU and the GPU, with time from left to right: words become numbers on the CPU, then the reader, the painter and the developer take turns on the GPU, with Java on the CPU between the steps](media/how-it-works.svg)
+
+| Network | When it works | What it does | Where |
+|---|---|---|---|
+| Writer: Qwen3.5 4B | when you press "Describe it for me" | makes a description of a short idea | CPU, jinfer |
+| Reader: Qwen3 4B, 27 layers | once for new words, and already while you pause typing if the GPU is free | turns the prompt into 512 rows of numbers | GPU, jitNN |
+| Reader of MOSS-Image: Qwen3.5 9B | once for new words, in place of the other reader, if MOSS-Image paints | the same for MOSS-Image, a row for each word | CPU, jinfer |
+| Painter: FLUX.2 klein 4B, 25 layers, or MOSS-Image, 42 layers | after the reader, four times for each picture | says where the clean picture lies, from the noise and the words | GPU, jitNN |
+| Developer: decoder of FLUX.2 | last, once for each picture | turns the patches into pixels, for both painters | GPU, jitNN |
+
+What is not a network is plain Java on the CPU: the tokenizer, the noise, each step along the way that the painter says, the red preview, and the PNG. jitNN runs
+its networks on the GPU with TornadoVM, which turns Java into GPU code; NVIDIA's cuBLAS and cuDNN do large products and convolutions, and on a Mac, kernels in Java do.
+
+The weights stay in the memory of the host between pictures; only when you switch painters, the other painter and its reader leave. The GPU gets one network at a time,
+and is cleared after it. The words of up to 16 prompts are remembered, so the same words with another seed start with the painting.
+
+The other features use the same networks:
+
+- **Four drafts**: the words are read once, the painter goes four steps for each draft, and the developer makes all four in one go.
+- **A larger print, or a change**: the painter also sees the patches of the earlier picture in every step. This is always FLUX.2.
+- **Painting a part anew**: the painter sees the earlier picture with a hole, and Java puts the rest back after each step.
+- **A film**: 7 pictures between two, each from a mix of both pictures, their words and their noise, with 3 steps instead of four.
 
 ## Please note
 
