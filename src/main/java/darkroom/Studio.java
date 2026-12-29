@@ -79,7 +79,7 @@ public class Studio {
     }
 
     /** What the thread of the GPU does for an order. */
-    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, boolean moss, String id, float[] share, String to) {
+    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, boolean moss, String id, float[] share, String to, Repaint.Window window) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -197,7 +197,7 @@ public class Studio {
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
         boolean moss = "moss".equals(order.painter()) && earlier == null;
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
-        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id(), share, order.to());
+        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id(), share, order.to(), share == null ? null : Repaint.window(share, frame));
         if (closing.get()) {
             return Multi.createFrom().item(problem("Darkroom is closing."));
         }
@@ -439,7 +439,7 @@ public class Studio {
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
     private void room(Job job, Consumer<News> tell) {
-        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null && job.to() == null ? 6.2 : 5.6) * (1 << 30);
+        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null && job.to() == null && job.window() == null ? 6.2 : 5.6) * (1 << 30);
         for (int i = 0; i < 60 && !closing.get() && monitor.free() < needed; i++) {
             if (i == 0) {
                 tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, job.seed(), null));
@@ -578,7 +578,11 @@ public class Studio {
         }
         int length = job.moss() ? read.length / MossReader.WIDTH : PromptReader.LENGTH;
         Tensor words = Tensor.persistent(Tensor.of(read, 1, length, read.length / length));
-        Tensor before = job.earlier() == null ? null : Tensor.persistent(Tensor.of(job.share() != null ? Repaint.hole(job.earlier(), job.share()) : job.earlier(), 1, job.earlier().length / Painter.CHANNELS, Painter.CHANNELS));
+        float[] known = job.share() == null ? job.earlier() : Repaint.hole(job.earlier(), job.share());
+        if (job.window() != null) {
+            known = job.window().cut(known);
+        }
+        Tensor before = known == null ? null : Tensor.persistent(Tensor.of(known, 1, known.length / Painter.CHANNELS, Painter.CHANNELS));
         var painted = new float[job.count()][];
         try {
             for (int draft = 0; draft < job.count(); draft++) {
@@ -651,28 +655,33 @@ public class Studio {
 
     /** From noise to the patches of a clean picture. */
     private float[] paint(Job job, int draft, Tensor words, Tensor before, long start, Consumer<News> tell) throws IOException {
-        Frame frame = job.frame();
+        var window = job.window();
+        Frame frame = window == null ? job.frame() : window.frame();
+        Frame earlier = window == null ? job.before() : frame;
+        float[] share = window == null ? job.share() : window.cut(job.share());
+        float[] stays = window == null ? job.earlier() : window.cut(job.earlier());
         int patches = frame.patches();
         long seed = job.seed() + draft;
         var preview = new Preview();
         float[] x = noise(seed, patches * Painter.CHANNELS);
-        float[] noise = job.share() == null ? null : x.clone();
+        float[] noise = share == null ? null : x.clone();
         float[] levels = job.moss() ? MossPainter.levels(STEPS) : Painter.levels(STEPS, patches);
         for (int step = 0; step < STEPS; step++) {
             Tensor noisy = Tensor.of(x, 1, patches, Painter.CHANNELS);
-            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, job.before(), words, levels[step])).toFloatArray();
+            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, earlier, words, levels[step])).toFloatArray();
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];
                 x[i] += (levels[step + 1] - levels[step]) * way[i];
             }
-            if (job.share() != null) {
-                Repaint.hold(x, noise, job.earlier(), job.share(), levels[step + 1]);
-                Repaint.hold(guess, noise, job.earlier(), job.share(), 0);
+            if (share != null) {
+                Repaint.hold(x, noise, stays, share, levels[step + 1]);
+                Repaint.hold(guess, noise, stays, share, 0);
             }
-            tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(guess, frame.rows(), frame.cols())), null, seed, null, draft));
+            float[] rough = window == null ? guess : window.paste(job.earlier(), guess);
+            tell.accept(new News("Painting", step + 1, since(start), inline(preview.of(rough, job.frame().rows(), job.frame().cols())), null, seed, null, draft));
         }
-        return x;
+        return window == null ? x : window.paste(job.earlier(), x);
     }
 
     private static News problem(String text) {

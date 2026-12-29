@@ -50,6 +50,63 @@ final class Repaint {
         return share;
     }
 
+    /**
+     * The piece of a large picture that the painter works on: the part, and enough around it to see where it belongs. It has as many patches as a
+     * picture of 768 x 768, so that with the earlier ones beside them the painter has no more to do than for a new picture of 1024 x 1024.
+     */
+    record Window(int top, int left, Frame frame, Frame whole) {
+
+        /** This piece of a table with some numbers for each patch of the whole picture. */
+        float[] cut(float[] table) {
+            int numbers = table.length / whole.patches();
+            int line = frame.cols() * numbers;
+            var piece = new float[frame.rows() * line];
+            for (int row = 0; row < frame.rows(); row++) {
+                System.arraycopy(table, ((top + row) * whole.cols() + left) * numbers, piece, row * line, line);
+            }
+            return piece;
+        }
+
+        /** The table with this piece in its place. */
+        float[] paste(float[] table, float[] piece) {
+            int numbers = table.length / whole.patches();
+            int line = frame.cols() * numbers;
+            var all = table.clone();
+            for (int row = 0; row < frame.rows(); row++) {
+                System.arraycopy(piece, row * line, all, ((top + row) * whole.cols() + left) * numbers, line);
+            }
+            return all;
+        }
+    }
+
+    private static final int WINDOW = 48;
+    private static final int AROUND = 4;
+
+    /** The window for a part, or null if the painter should see the whole picture: a small one, or one of which most is painted anew. */
+    static Window window(float[] share, Frame whole) {
+        int top = whole.rows();
+        int left = whole.cols();
+        int bottom = 0;
+        int right = 0;
+        for (int p = 0; p < share.length; p++) {
+            if (share[p] > 0) {
+                top = Math.min(top, p / whole.cols());
+                bottom = Math.max(bottom, p / whole.cols() + 1);
+                left = Math.min(left, p % whole.cols());
+                right = Math.max(right, p % whole.cols() + 1);
+            }
+        }
+        var frame = new Frame(Math.min(WINDOW, whole.rows()), Math.min(WINDOW, whole.cols()));
+        if (frame.equals(whole) || tight(top, bottom, frame.rows(), whole.rows()) || tight(left, right, frame.cols(), whole.cols())) {
+            return null;
+        }
+        return new Window(Math.clamp((top + bottom - frame.rows()) / 2, 0, whole.rows() - frame.rows()), Math.clamp((left + right - frame.cols()) / 2, 0, whole.cols() - frame.cols()), frame, whole);
+    }
+
+    private static boolean tight(int from, int to, int window, int whole) {
+        return window < whole && to - from > window - 2 * AROUND;
+    }
+
     /** The earlier picture as the painter sees it: with a grey hole where something new belongs, so that it knows the place. */
     static float[] hole(float[] known, float[] share) {
         var seen = known.clone();

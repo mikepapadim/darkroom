@@ -214,4 +214,33 @@ class DarkroomTest {
         assertEquals(1, loud, 0.05);
         assertEquals(0.5, line, 0.05);
     }
+
+    @Test
+    void largePicturesAreRepaintedInAWindow() {
+        var large = Frame.of(1024, "square");
+        var share = new float[large.patches()];
+        share[60 * 64 + 5] = 1;
+        var window = Repaint.window(share, large);
+        assertEquals(new Repaint.Window(16, 0, new Frame(48, 48), large), window);
+        assertEquals(1, window.cut(share)[(60 - 16) * 48 + 5]);
+
+        var table = new float[large.patches() * 2];
+        for (int i = 0; i < table.length; i++) {
+            table[i] = i;
+        }
+        assertArrayEquals(table, window.paste(table, window.cut(table)));
+        var pasted = window.paste(table, new float[48 * 48 * 2]);
+        assertEquals(table[15 * 64 * 2], pasted[15 * 64 * 2]);
+        assertEquals(0, pasted[17 * 64 * 2]);
+        assertEquals(table[(17 * 64 + 48) * 2], pasted[(17 * 64 + 48) * 2]);
+
+        share[5] = 1; // from the top to the bottom
+        assertNull(Repaint.window(share, large));
+        var small = Frame.of(768, "square");
+        assertNull(Repaint.window(new float[small.patches()], small));
+        var wide = Frame.of(1024, "wide");
+        var all = new float[wide.patches()];
+        all[70] = all[47 * 84 + 70] = 1;
+        assertEquals(new Repaint.Window(0, 36, new Frame(48, 48), wide), Repaint.window(all, wide));
+    }
 }
