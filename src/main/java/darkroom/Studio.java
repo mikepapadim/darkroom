@@ -8,6 +8,7 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -226,8 +227,9 @@ public class Studio {
         if (refused(prompt)) {
             return Multi.createFrom().item(problem("Darkroom does not make sexual pictures."));
         }
+        boolean small = artist == Artist.FLUX_2 && earlier == null && frame.patches() <= 32 * 32;
         double needed = frame.patches() <= 32 * 32 ? 4.0 : earlier != null && order.to() == null && job.window() == null && !JitnnRuntime.onCuda() ? 6.2 : 5.6;
-        return queue(order.id(), seed, new Download(artist.network, artist.files), needed, tell -> work(job, tell));
+        return queue(order.id(), seed, new Download(artist.network, artist.files), needed, small ? frame : null, tell -> work(job, tell));
     }
 
     /**
@@ -259,7 +261,7 @@ public class Studio {
             return Multi.createFrom().item(problem("This picture cannot be made that large."));
         }
         double needed = Enlargement.fits(made.frame().height(), made.frame().width(), 2 * order.times()) ? 4.0 : 5.6;
-        return queue(order.id(), made.seed(), new Download("the enlarger", Files.TO_ENLARGE), needed, tell -> enlarge(order, made, tell));
+        return queue(order.id(), made.seed(), new Download("the enlarger", Files.TO_ENLARGE), needed, null, tell -> enlarge(order, made, tell));
     }
 
     private void enlarge(Larger order, Print.Made made, Consumer<News> tell) throws IOException {
@@ -292,8 +294,9 @@ public class Studio {
      * @param id       to stop it by
      * @param download what must be there first
      * @param needed   how many GB of the GPU's memory must be free
+     * @param small    the shape of a picture whose networks fit on the GPU together, or null
      */
-    private Multi<News> queue(String id, long seed, Download download, double needed, Work work) {
+    private Multi<News> queue(String id, long seed, Download download, double needed, Frame small, Work work) {
         if (closing.get()) {
             return Multi.createFrom().item(problem("Darkroom is closing."));
         }
@@ -323,7 +326,13 @@ public class Studio {
                             }
                             emitter.emit(news);
                         };
-                        room(needed, seed, tell);
+                        if (!Gpu.has(small)) {
+                            Gpu.clear();
+                            room(needed, seed, tell);
+                            if (monitor.free() > Gpu.ALL * (1 << 30)) {
+                                Gpu.keep(small);
+                            }
+                        }
                         try {
                             work.with(tell);
                         } catch (Stopped e) {
@@ -339,7 +348,7 @@ public class Studio {
                         }
                     }
                 } catch (Stopped e) {
-                    JitnnRuntime.reset(); // the networks stay in the memory of the host
+                    Gpu.clear(); // the networks stay in the memory of the host
                     emitter.emit(new News("Stopped", 0, 0, null, null, seed, null));
                 } catch (Throwable e) {
                     LOG.error("No picture", e);
@@ -349,10 +358,27 @@ public class Studio {
                     unwanted.remove(String.valueOf(id));
                     waiting.decrementAndGet();
                     emitter.complete();
+                    clearLater();
                 }
             });
         });
     }
+
+    /** Other programs get their memory back when nobody has ordered a picture for a while. */
+    private void clearLater() {
+        long now = ++jobs;
+        CompletableFuture.delayedExecutor(1, TimeUnit.MINUTES).execute(() -> {
+            if (!closing.get()) {
+                gpu.execute(() -> {
+                    if (now == jobs) {
+                        Gpu.clear();
+                    }
+                });
+            }
+        });
+    }
+
+    private long jobs; // only for the thread of the GPU
 
     /** Words that the page expects to be ordered soon, and who will paint, as in {@link Order}. */
     public record Soon(String prompt, String painter) {
@@ -375,7 +401,7 @@ public class Studio {
         }
         gpu.execute(() -> {
             try {
-                if (waiting.get() == 0 && !closing.get() && (networks == null || artist == wanted) && monitor.free() > 4.0 * (1 << 30)) {
+                if (waiting.get() == 0 && !closing.get() && (networks == null || artist == wanted) && (Gpu.stays() || monitor.free() > 4.0 * (1 << 30))) {
                     read(prompt, wanted, 0, _ -> {
                     });
                 }
@@ -612,7 +638,7 @@ public class Studio {
         }
         networks = null;
         developer = null;
-        JitnnRuntime.reset();
+        Gpu.clear();
     }
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
@@ -716,7 +742,7 @@ public class Studio {
             }
             painted[i] = x;
         }
-        JitnnRuntime.reset();
+        Gpu.next();
         monitor.took("paint", "jitNN", "GPU", System.nanoTime() - began);
         if (developer == null) {
             developer = new Developer(Files.DEVELOPER.path());
@@ -764,7 +790,7 @@ public class Studio {
                 before.release();
             }
         }
-        JitnnRuntime.reset();
+        Gpu.next();
         monitor.took("paint", "jitNN", "GPU", System.nanoTime() - began);
         if (developer == null) {
             developer = new Developer(Files.DEVELOPER.path());

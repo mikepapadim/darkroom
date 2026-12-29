@@ -106,7 +106,7 @@ enum Artist {
                 reader = new PromptReader(PromptReader.Kind.QWEN3, Files.READER.path(), Files.TOKENIZER.path());
             }
             float[] numbers = reader.read(prompt).toFloatArray();
-            JitnnRuntime.reset();
+            Gpu.next();
             return new Thoughts(PromptReader.LENGTH, numbers);
         }
 

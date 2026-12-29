@@ -28,6 +28,9 @@ final class Developer extends Layers {
     private final float[] mean;
     private final float[] spread;
 
+    /** The weights on the GPU. */
+    private final Map<String, Tensor> kept = new HashMap<>();
+
     Developer(Path file) throws IOException {
         super(file, "decoder.", "post_quant_conv.", "bn.running_");
         this.mean = weights.containsKey("bn.running_mean") ? weights.get("bn.running_mean").values() : null;
@@ -71,13 +74,14 @@ final class Developer extends Layers {
             }
             return;
         }
-        var kept = new HashMap<String, Tensor>();
         try {
             for (int i = 0; i < pictures.length; i++) {
                 each.picture(i, decode(pictures[i], h, w, kept));
             }
         } finally {
-            clear(kept);
+            if (!Gpu.stays()) {
+                clear(kept);
+            }
         }
     }
 
