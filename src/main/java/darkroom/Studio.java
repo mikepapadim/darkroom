@@ -329,7 +329,7 @@ public class Studio {
                         if (!Gpu.has(small)) {
                             Gpu.clear();
                             room(needed, seed, tell);
-                            if (monitor.free() > Gpu.ALL * (1 << 30)) {
+                            if (Gpu.fits(monitor.free(), System.getProperty("tornado.device.memory"))) {
                                 Gpu.keep(small);
                             }
                         }

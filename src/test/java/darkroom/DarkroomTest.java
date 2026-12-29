@@ -336,6 +336,28 @@ class DarkroomTest {
         assertEquals(0.5f * -3 * -32, numbers[0]);
     }
 
+    @Test
+    void addsUpAllProducts() {
+        var a = new float[19];
+        var b = new float[19];
+        float sum = 0;
+        for (int i = 0; i < a.length; i++) {
+            a[i] = i + 1;
+            b[i] = i % 3 - 1;
+            sum += a[i] * b[i];
+        }
+        assertEquals(sum, Weights.product(a, b));
+    }
+
+    @Test
+    void networksStayOnlyWithRoomForAll() {
+        assertTrue(Gpu.fits(7e9, "6GB"));
+        assertFalse(Gpu.fits(6e9, "6GB"));
+        assertFalse(Gpu.fits(7e9, "4GB"));
+        assertFalse(Gpu.fits(Double.NaN, "6GB"));
+        assertFalse(Gpu.has(null));
+    }
+
     /** JBang compiles only what Demo.java lists; the build with Maven does not notice when something is missing there. */
     @Test
     void jbangKnowsAllSources() throws IOException {

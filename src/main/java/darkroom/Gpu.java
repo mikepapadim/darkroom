@@ -8,8 +8,9 @@ import ai.beestream.jitnn.JitnnRuntime;
  */
 final class Gpu {
 
-    /** So many GB must be free for all three, with a picture of 512 x 512. */
-    static final double ALL = 6.3;
+    /** So many GB must be free for all three with a picture of 512 x 512, and so many may Java use. */
+    private static final double FREE = 6.3;
+    private static final double ALLOWED = 6;
 
     private static Frame staying;
 
@@ -19,6 +20,16 @@ final class Gpu {
     /** Whether the networks are there for a picture of this shape. For another shape they would need as much memory again. */
     static boolean has(Frame shape) {
         return staying != null && staying.equals(shape);
+    }
+
+    /**
+     * Whether there is room for all of them.
+     *
+     * @param free    the bytes that are free on the GPU
+     * @param allowed what Java may use, as in "6GB"
+     */
+    static boolean fits(double free, String allowed) {
+        return free > FREE * (1 << 30) && allowed != null && allowed.matches("[0-9]+GB") && Integer.parseInt(allowed.replace("GB", "")) >= ALLOWED;
     }
 
     /** From now on they stay, for pictures of this shape. Null if they must take turns. */
