@@ -7,15 +7,19 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
+import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
 import ai.beestream.jitnn.Tensor;
+import ai.beestream.jitnn.ops.FlashAttention;
 
 /**
  * The image transformer of FLUX.3 Image klein. The words, the noisy picture and an earlier picture first have five layers each for themselves, then 28 in
  * common. Its patches are those of {@link Painter}. It is told not only how noisy the picture is, but also how noisy it will be after this look.
+ * It runs on CUDA only.
  */
 final class Flux3Painter {
 
@@ -33,22 +37,6 @@ final class Flux3Painter {
 
     Flux3Painter(Path weights) throws IOException {
         this.weights = new Weights(weights, DType.BF16);
-        var layers = new ArrayList<String>();
-        for (Kind kind : Kind.values()) {
-            for (int i = 0; i < ALONE; i++) {
-                layers.add(kind.layer(i));
-            }
-        }
-        for (int i = 0; i < TOGETHER; i++) {
-            layers.add(together(i));
-        }
-        var names = new ArrayList<>(List.of("txt_in.weight"));
-        for (String layer : layers) {
-            for (String part : new String[] {"q_proj", "k_proj", "v_proj", "attn_out", "mlp_in", "mlp_out"}) {
-                names.add(layer + part + ".weight");
-            }
-        }
-        this.weights.prepare(names);
     }
 
     /** What the painter looks at, in this order. */
@@ -115,52 +103,49 @@ final class Flux3Painter {
 
     /** The layers in which one kind sees only itself. */
     private Part alone(Kind kind, Tensor x, Tensor[] turn, Tensor time) {
-        Tensor[] by = by("early_stream_modulations.", kind, time);
+        Tensor by = by("early_stream_modulations.", kind, time);
         for (int i = 0; i < ALONE; i++) {
-            x = x.add(layer(Painter.moved(x, by[0], by[1]), kind.layer(i), turn).mul(by[2]));
+            x = layer(x, by, kind.layer(i), turn, x.dim(1), x.dim(1));
         }
         return new Part(kind, x, turn, time);
     }
 
     /** The layers in which all see each other. */
     private Tensor together(List<Part> parts) {
-        Tensor x = Tensor.cat(1, parts.stream().map(Part::x).toArray(Tensor[]::new));
-        var turn = new Tensor[2];
-        for (int i = 0; i < 2; i++) {
-            int which = i;
-            turn[i] = Tensor.cat(1, parts.stream().map(p -> p.turn()[which]).toArray(Tensor[]::new));
-        }
-        var by = parts.stream().map(p -> by("single_stream_modulations.", p.kind(), p.time())).toList();
+        Tensor x = joined(parts, Part::x);
+        Tensor[] turn = {joined(parts, p -> p.turn()[0]), joined(parts, p -> p.turn()[1])};
+        Tensor by = joined(parts, p -> by("single_stream_modulations.", p.kind(), p.time()));
+        int second = parts.get(0).x().dim(1);
+        int third = second + parts.get(1).x().dim(1);
         for (int i = 0; i < TOGETHER; i++) {
-            var moved = new Tensor[parts.size()];
-            for (int p = 0, from = 0; p < moved.length; from += parts.get(p++).x().dim(1)) {
-                moved[p] = Painter.moved(x.narrow(1, from, parts.get(p).x().dim(1)), by.get(p)[0], by.get(p)[1]);
-            }
-            Tensor out = layer(Tensor.cat(1, moved), together(i), turn);
-            for (int p = 0, from = 0; p < moved.length; from += parts.get(p++).x().dim(1)) {
-                moved[p] = out.narrow(1, from, parts.get(p).x().dim(1)).mul(by.get(p)[2]);
-            }
-            x = x.add(Tensor.cat(1, moved));
+            x = layer(x, by, together(i), turn, second, third);
         }
         return x;
     }
 
-    /** What the heads see, and what each row thinks for itself. */
-    private Tensor layer(Tensor x, String at, Tensor[] turn) {
-        Tensor q = Kernels.turned(weights.linear(x, at + "q_proj.weight"), 0, scale(at, "query"), turn[0], turn[1], HEADS);
-        Tensor k = Kernels.turned(weights.linear(x, at + "k_proj.weight"), 0, scale(at, "key"), turn[0], turn[1], HEADS);
-        Tensor v = Kernels.columns(weights.linear(x, at + "v_proj.weight"), 0, HEADS);
-        Tensor seen = weights.linear(Painter.seen(q, k, v).toFloat().reshape(1, x.dim(1), WIDTH), at + "attn_out.weight");
-        return seen.add(weights.linear(Painter.gated(weights.linear(x, at + "mlp_in.weight")), at + "mlp_out.weight"));
+    private static Tensor joined(List<Part> parts, Function<Part, Tensor> what) {
+        return Tensor.cat(1, parts.stream().map(what).toArray(Tensor[]::new));
     }
 
-    private Tensor scale(String at, String which) {
-        return weights.get(at + "norm." + which + "_norm.scale");
+    /** What the heads see, and what each row thinks for itself. The second and the third part begin at these rows. */
+    private Tensor layer(Tensor x, Tensor by, String at, Tensor[] turn, int second, int third) {
+        Tensor half = by.half();
+        Tensor asked = Flux3Layer.ask(x, half, weight(at + "q_proj"), weight(at + "k_proj"), weight(at + "v_proj"), weights.get(at + "norm.query_norm.scale"), weights.get(at + "norm.key_norm.scale"),
+                turn[0], turn[1], second, third);
+        Tensor seen;
+        try (var _ = Autocast.enableHalf()) {
+            seen = FlashAttention.packed(asked, HEADS, null, false, (float) (1 / Math.sqrt(WIDTH / HEADS)));
+        }
+        return Flux3Layer.answer(x, half, seen, weight(at + "attn_out"), weight(at + "mlp_in"), weight(at + "mlp_out"), second, third);
     }
 
-    /** Shift, scale and gate. */
-    private Tensor[] by(String set, Kind kind, Tensor time) {
-        return dense(time, set + kind.name + ".lin").reshape(1, 1, 3 * WIDTH).chunk(3, 2);
+    private Tensor weight(String name) {
+        return weights.get(name + ".weight");
+    }
+
+    /** Shift, scale and gate, a row each. */
+    private Tensor by(String set, Kind kind, Tensor time) {
+        return dense(time, set + kind.name + ".lin").reshape(1, 3, WIDTH);
     }
 
     private Tensor time(float level, String name) {

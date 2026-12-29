@@ -349,6 +349,18 @@ final class Kernels {
         return same == null ? NORM_CONVOLUTION.apply(x, weight, bias, normWeight, normBias) : NORM_CONVOLUTION_SUM.apply(x, weight, bias, normWeight, normBias, same);
     }
 
+    /**
+     * Layer norm, then scale and shift, for some rows of x. Three rows of {@code by} are the shift, the scale and the gate for the rows before {@code second},
+     * three more those before {@code third}, and three more the rest.
+     *
+     * @param from  the first row of x
+     * @param first where the shift begins in {@code by}
+     * @param least is added to the variance
+     */
+    static void moved(Emitter e, FloatArray x, HalfFloatArray by, HalfFloatArray y, int rows, int width, int from, int first, int second, int third, float least) {
+        e.task(Emitter.blocks1D(rows, 128), (g, id) -> g.task(id, Kernels::moved, e.context(), x, by, y, rows, width, from, first, second, third, least));
+    }
+
     /** Null if this packing has no kernel here. */
     static Tensor unpacked(Tensor weight) {
         CustomOp op = UNPACKED.get(weight.dtype());
@@ -582,6 +594,45 @@ final class Kernels {
     }
 
     /** 32 numbers of 8 bits after the scale that they share. */
+    /** 128 threads share one place. */
+    static void moved(KernelContext kc, FloatArray x, HalfFloatArray by, HalfFloatArray y, int places, int width, int from, int first, int second, int third, float least) {
+        float[] sums = kc.allocateFloatLocalArray(128);
+        int place = kc.groupIdx;
+        int thread = kc.localIdx;
+        if (place < places) {
+            int at = (from + place) * width;
+            int kind = place < second ? 0 : place < third ? 1 : 2;
+            int by0 = first + kind * 3 * width;
+            float sum = 0;
+            for (int i = thread; i < width; i += 128) {
+                sum += x.get(at + i);
+            }
+            sums[thread] = sum;
+            kc.localBarrier();
+            float mean = 0;
+            for (int i = 0; i < 128; i++) {
+                mean += sums[i];
+            }
+            mean = mean / width;
+            kc.localBarrier();
+            float squares = 0;
+            for (int i = thread; i < width; i += 128) {
+                float d = x.get(at + i) - mean;
+                squares += d * d;
+            }
+            sums[thread] = squares;
+            kc.localBarrier();
+            float all = 0;
+            for (int i = 0; i < 128; i++) {
+                all += sums[i];
+            }
+            float spread = 1.0f / TornadoMath.sqrt(all / width + least);
+            for (int i = thread; i < width; i += 128) {
+                y.set(place * width + i, new HalfFloat((x.get(at + i) - mean) * spread * (1 + by.get(by0 + width + i).getFloat32()) + by.get(by0 + i).getFloat32()));
+            }
+        }
+    }
+
     static void unpackedQ8(KernelContext kc, ByteArray packed, ShortArray y, int total) {
         int i = one(kc, total);
         int block = i / 32 * 34;
