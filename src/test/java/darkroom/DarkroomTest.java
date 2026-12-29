@@ -334,4 +334,15 @@ class DarkroomTest {
         assertEquals(0.5f * (128 / 16 - 3) * (0x17 - 32), numbers[128 + 5]);
         assertEquals(0.5f * -3 * -32, numbers[0]);
     }
+
+    /** JBang compiles only what Demo.java lists; the build with Maven does not notice when something is missing there. */
+    @Test
+    void jbangKnowsAllSources() throws IOException {
+        String demo = java.nio.file.Files.readString(Path.of("Demo.java"));
+        try (var sources = java.nio.file.Files.list(Path.of("src/main/java/darkroom"))) {
+            var missing = sources.map(source -> source.getFileName().toString()).filter(name -> !name.equals("Check.java") && !name.equals("NativeImage.java"))
+                    .filter(name -> !demo.contains("//SOURCES src/main/java/darkroom/" + name)).toList();
+            assertEquals(java.util.List.of(), missing);
+        }
+    }
 }
