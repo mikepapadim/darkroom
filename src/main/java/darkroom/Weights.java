@@ -1,7 +1,11 @@
 package darkroom;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -46,6 +50,60 @@ final class Weights {
                 throw new UncheckedIOException(e);
             }
         });
+    }
+
+    private static final int BLOCK = 256; // numbers that are packed together, into so many bytes:
+    private static final int PACKED = 210;
+
+    /**
+     * Some rows of a table, unpacked, from the file: the table of all words would take 1.6 GB of the GPU for the few in a prompt. Null if it is not packed as
+     * Q6_K, like the one that Darkroom downloads.
+     */
+    float[] rows(String name, int[] rows) {
+        var info = file.info(name);
+        int width = dims(name)[1];
+        if (!info.type().name().equals("Q6_K") || width % BLOCK != 0) {
+            return null;
+        }
+        int bytes = width / BLOCK * PACKED;
+        var numbers = new float[rows.length * width];
+        var before = new HashMap<Integer, Integer>();
+        try (var channel = FileChannel.open(file.path())) {
+            var packed = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < rows.length; i++) {
+                Integer same = before.putIfAbsent(rows[i], i);
+                if (same != null) {
+                    System.arraycopy(numbers, same * width, numbers, i * width, width);
+                    continue;
+                }
+                packed.clear();
+                long from = file.dataOffset() + info.offset() + (long) rows[i] * bytes;
+                while (packed.hasRemaining()) {
+                    if (channel.read(packed, from + packed.position()) < 0) {
+                        throw new EOFException(file.path() + " ends too early");
+                    }
+                }
+                for (int block = 0; block < width / BLOCK; block++) {
+                    unpack(packed, block * PACKED, numbers, i * width + block * BLOCK);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return numbers;
+    }
+
+    /** One block of Q6_K: the low 4 bits of 256 numbers, their high 2 bits, a scale for each 16 of them, and one for all. */
+    static void unpack(ByteBuffer packed, int at, float[] numbers, int to) {
+        float all = Float.float16ToFloat(packed.getShort(at + 208));
+        for (int i = 0; i < BLOCK; i++) {
+            int part = i / 128;
+            int quarter = i % 128 / 32;
+            int place = i % 32;
+            int low = packed.get(at + part * 64 + quarter % 2 * 32 + place) >> quarter / 2 * 4 & 15;
+            int high = packed.get(at + 128 + part * 32 + place) >> quarter * 2 & 3;
+            numbers[to + i] = all * packed.get(at + 192 + i / 16) * ((high << 4 | low) - 32);
+        }
     }
 
     /** The product with a packed weight. */
