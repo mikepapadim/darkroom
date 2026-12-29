@@ -219,6 +219,9 @@ The first version took 41 s. Two changes made the difference:
 - **The painter multiplies on the tensor cores**: 1.8 s a step instead of 3.5 s. The profile had shown matrix products in 32 bits, not the unpacking of the
   4-bit weights, which takes 0.06 s. Attention was already in 16 bits; in 32 bits, a step took 20 s.
 
+While you pause typing, FLUX.2's words are read already, so the picture starts with the painting: a second picture of 512 x 512 took 3.3 s instead of 4.8 s. This only
+happens when nothing else is at work and the GPU has 4 GB free.
+
 Four drafts are developed together: the decoder's plan is built and its weights are copied only once for all of them, which takes 1.1 s instead of 2.1 s for the
 four, with the same pixels.
 
