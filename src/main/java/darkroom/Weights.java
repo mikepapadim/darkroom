@@ -136,11 +136,6 @@ final class Weights {
         return F.linear(x, get(name), null);
     }
 
-    /** The height of a weight, which is how many numbers its product has. */
-    int rows(String name) {
-        return dims(name)[0];
-    }
-
     /** Gives the memory back, here and on the GPU. */
     void release() {
         read.values().forEach(Tensor::release);

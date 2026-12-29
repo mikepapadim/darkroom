@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
+import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
@@ -17,8 +18,7 @@ final class Enlarger {
 
     /** Numbers of a point. */
     static final int CHANNELS = 16;
-    private static final int WIDTH = 2560;
-    private static final int HEAD = 128;
+    static final int WIDTH = 2560;
     private static final int LAYERS = 47;
     /** What the first layers saw is added again before this one. */
     private static final int BRIDGE = 35;
@@ -26,9 +26,6 @@ final class Enlarger {
     /** The strengths that are in the file. */
     private static final List<Float> STRENGTHS = List.of(.005f, .01f, .015f, .02f, .025f, .035f, .05f, .07f, .086f, .1f, .118f, .134f, .15f, .17f, .18f, .1885f, .207f, .21f, .2255f, .244f,
             .27f, .278f, .3f, .312f, .346f, .38f);
-
-    /** How many numbers a table may have that lives only for one product. */
-    private static final int AT_ONCE = 1 << 27;
 
     /** Four points each. */
     private record Places(int rows, int cols) {
@@ -81,44 +78,35 @@ final class Enlarger {
         return Grad.inference(() -> {
             Tensor x = dense(patches, "visual_embeddings.in_layer");
             for (int i = 0; i < LAYERS; i++) {
-                String at = "visual_transformer_blocks." + i + ".";
                 if (i == BRIDGE) {
-                    x = x.add(F.linear(x, weights.get("bridge.weight").to(DType.F32), null)).add(weights.get("bridge_bias"));
+                    x = x.add(half(x, "bridge.weight")).add(weights.get("bridge_bias"));
                 }
-                Tensor by = weights.get(at + "visual_modulation_table").to(DType.F32).narrow(0, strength, 1).reshape(1, 1, 6 * WIDTH);
-                Tensor always = weights.get(at + "xattn_bias_table").narrow(0, strength, 1).reshape(1, 1, WIDTH);
-                x = x.add(attention(Kernels.moved(x, by, 0), at + "self_attention.", places, turn).mul(by.narrow(2, 2 * WIDTH, WIDTH))).add(always);
-                x = x.add(think(x, by, at + "feed_forward.").mul(by.narrow(2, 5 * WIDTH, WIDTH)));
+                String at = "visual_transformer_blocks." + i + ".";
+                Tensor by = weights.get(at + "visual_modulation_table");
+                x = EnlargerLayer.attend(x, by, weights.get(at + "xattn_bias_table"), weights.get(at + "self_attention.qkv.weight"), full(at + "self_attention.qkv.bias"),
+                        weights.get(at + "self_attention.query_norm.weight"), weights.get(at + "self_attention.key_norm.weight"), turn[0], turn[1],
+                        weights.get(at + "self_attention.out_layer.weight"), full(at + "self_attention.out_layer.bias"), strength, places.rows(), places.cols());
+                x = EnlargerLayer.think(x, by, weights.get(at + "feed_forward.in_layer.weight"), weights.get(at + "feed_forward.out_layer.weight"), strength);
             }
             Tensor time = weights.get("time_embed_table").narrow(0, strength, 1).silu();
-            Tensor last = dense(time, "out_layer.modulation.out_layer");
-            return dense(Kernels.moved(x, last, 0).to(DType.F32), "out_layer.out_layer");
+            Tensor[] last = dense(time, "out_layer.modulation.out_layer").reshape(1, 1, 2 * WIDTH).chunk(2, 2);
+            return dense(F.layerNorm(x, Tensor.ones(WIDTH), null, 1e-5f).mul(last[1].add(1)).add(last[0]), "out_layer.out_layer");
         });
     }
 
-    private Tensor attention(Tensor x, String at, Places places, Tensor[] turn) {
-        Tensor wide = weights.linear(x, at + "qkv.weight").add(weights.get(at + "qkv.bias").to(DType.F32));
-        int heads = wide.dim(2) / 3 / HEAD;
-        Tensor q = Kernels.turned(wide, 0, weights.get(at + "query_norm.weight"), turn[0], turn[1], heads);
-        Tensor k = Kernels.turned(wide, heads * HEAD, weights.get(at + "key_norm.weight"), turn[0], turn[1], heads);
-        Tensor v = Kernels.columns(wide, 2 * heads * HEAD, heads);
-        return weights.linear(Nearby.see(q, k, v, places.rows(), places.cols()), at + "out_layer.weight").add(weights.get(at + "out_layer.bias").to(DType.F32));
+    private Tensor full(String name) {
+        return weights.get(name).to(DType.F32);
     }
 
-    /** Some places at a time, since the numbers between the two products take more memory than all else. */
-    private Tensor think(Tensor x, Tensor by, String at) {
-        int words = x.dim(1);
-        int most = AT_ONCE / weights.rows(at + "in_layer.weight");
-        var parts = new Tensor[Math.ceilDiv(words, most)];
-        for (int i = 0; i < parts.length; i++) {
-            Tensor part = parts.length == 1 ? x : x.narrow(1, i * most, Math.min(most, words - i * most));
-            parts[i] = weights.linear(weights.linear(Kernels.moved(part, by, 3 * WIDTH), at + "in_layer.weight").gelu(), at + "out_layer.weight");
+    /** A product in 16 bits. */
+    private Tensor half(Tensor x, String name) {
+        try (var _ = Autocast.enableHalf()) {
+            return F.linear(x.half(), weights.get(name), null).to(DType.F32);
         }
-        return parts.length == 1 ? parts[0] : Tensor.cat(1, parts);
     }
 
     private Tensor dense(Tensor x, String name) {
-        return F.linear(x, weights.get(name + ".weight").to(DType.F32), weights.get(name + ".bias").to(DType.F32));
+        return F.linear(x, full(name + ".weight"), full(name + ".bias"));
     }
 
     /** Cosine and sine for each place: 16 angles that are always zero, 24 for its row and 24 for its column. */

@@ -147,17 +147,6 @@ final class Kernels {
                 }
             }).build();
 
-    /** Layer norm, then scale and shift, in BF16 for the product that follows. Inputs: x [1, words, width] and shift, scale and gate, one after the other. */
-    private static final CustomOp MOVED = CustomOp.builder("darkroomMoved").inputs(DType.F32, DType.F32).output((in, a) -> in[0].shape(), DType.BF16).launch((e, n) -> {
-        int words = n.in(0).dim(1);
-        int width = n.in(0).dim(2);
-        int first = n.iattr[0];
-        FloatArray x = e.f32(n.in(0));
-        FloatArray by = e.f32(n.in(1));
-        ShortArray y = e.bf16(n.out(0));
-        e.task(Emitter.blocks1D(words, 128), (g, id) -> g.task(id, Kernels::moved, e.context(), x, by, y, words, width, first));
-    }).build();
-
     /**
      * Questions or keys for attention, straight out of a wide table: normalised, turned by the place of each word, and in 16 bits. One kernel instead
      * of eight, which would each carry the whole table through the memory. Inputs: the table, the scale of the norm, cosine and sine. Attributes: the first
@@ -292,11 +281,6 @@ final class Kernels {
     static Tensor unpacked(Tensor weight) {
         CustomOp op = UNPACKED.get(weight.dtype());
         return op == null ? null : op.apply(weight);
-    }
-
-    /** Attribute: where the shift begins, in a table of shift, scale and more. */
-    static Tensor moved(Tensor x, Tensor by, int first) {
-        return MOVED.apply(new int[] {first}, new float[0], x, by);
     }
 
     static Tensor halved(Tensor x, Tensor weight, Tensor bias) {
@@ -482,42 +466,6 @@ final class Kernels {
                 v = x.get((channel * rows + row) * cols + col).getFloat32();
             }
             strip.set(i, new HalfFloat(v));
-        }
-    }
-
-    /** 128 threads share one word. */
-    static void moved(KernelContext kc, FloatArray x, FloatArray by, ShortArray y, int words, int width, int first) {
-        float[] sums = kc.allocateFloatLocalArray(128);
-        int word = kc.groupIdx;
-        int thread = kc.localIdx;
-        if (word < words) {
-            float sum = 0;
-            for (int i = thread; i < width; i += 128) {
-                sum += x.get(word * width + i);
-            }
-            sums[thread] = sum;
-            kc.localBarrier();
-            float mean = 0;
-            for (int i = 0; i < 128; i++) {
-                mean += sums[i];
-            }
-            mean = mean / width;
-            kc.localBarrier();
-            float squares = 0;
-            for (int i = thread; i < width; i += 128) {
-                float d = x.get(word * width + i) - mean;
-                squares += d * d;
-            }
-            sums[thread] = squares;
-            kc.localBarrier();
-            float all = 0;
-            for (int i = 0; i < 128; i++) {
-                all += sums[i];
-            }
-            float spread = 1.0f / TornadoMath.sqrt(all / width + 1e-5f);
-            for (int i = thread; i < width; i += 128) {
-                y.set(word * width + i, LowPrecision.toBF16((x.get(word * width + i) - mean) * spread * (1 + by.get(first + width + i)) + by.get(first + i)));
-            }
         }
     }
 }

@@ -1,17 +1,11 @@
 package darkroom;
 
-import ai.beestream.jitnn.CustomOp;
-import ai.beestream.jitnn.DType;
-import ai.beestream.jitnn.Shape;
-import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.engine.Emitter;
 import uk.ac.manchester.tornado.api.KernelContext;
 import uk.ac.manchester.tornado.api.enums.MMAShape;
 import uk.ac.manchester.tornado.api.math.TornadoMath;
 import uk.ac.manchester.tornado.api.types.HalfFloat;
 import uk.ac.manchester.tornado.api.types.arrays.HalfFloatArray;
-import uk.ac.manchester.tornado.api.types.arrays.ShortArray;
-import ai.beestream.jitnn.kernels.LowPrecision;
 
 /**
  * Attention in which each place of a picture sees only the 31 x 31 places around it, or the nearest 31 at an edge. It runs on the tensor cores of an NVIDIA
@@ -26,32 +20,21 @@ final class Nearby {
     static final int SEEN = 31;
     private static final int BLOCK = 8;
     private static final int AROUND = BLOCK + SEEN - 1;
-    private static final int HEAD = 128;
+    /** Numbers of an attention head. */
+    static final int HEAD = 128;
     private static final int THREADS = 128;
     private static final float NEVER = -3.0e38f;
 
     private Nearby() {
     }
 
-    /** Inputs: questions, keys and values [1, places, heads, 128]. Attributes: rows and columns of the picture. */
-    private static final CustomOp SEE = CustomOp.builder("darkroomNearby").inputs(DType.F16, DType.F16, DType.F16)
-            .output((in, a) -> Shape.of(1, in[0].dim(1), in[0].dim(2) * HEAD), DType.BF16).launch((e, n) -> {
-                int rows = n.iattr[0];
-                int cols = n.iattr[1];
-                int heads = n.in(0).dim(2);
-                int groups = heads * Math.ceilDiv(rows, BLOCK) * Math.ceilDiv(cols, BLOCK);
-                HalfFloatArray q = e.f16(n.in(0));
-                HalfFloatArray k = e.f16(n.in(1));
-                HalfFloatArray v = e.f16(n.in(2));
-                ShortArray y = e.bf16(n.out(0));
-                e.task(Emitter.blocks1D(groups, THREADS), (g, id) -> g.task(id, Nearby::see, e.context(), q, k, v, y, heads, rows, cols));
-            }).build();
-
-    static Tensor see(Tensor q, Tensor k, Tensor v, int rows, int cols) {
-        return SEE.apply(new int[] {rows, cols}, new float[0], q, k, v);
+    /** @param wide questions, keys and values of each place, one after the other, and of each its heads */
+    static void see(Emitter e, HalfFloatArray wide, HalfFloatArray y, int heads, int rows, int cols) {
+        int groups = heads * Math.ceilDiv(rows, BLOCK) * Math.ceilDiv(cols, BLOCK);
+        e.task(Emitter.blocks1D(groups, THREADS), (g, id) -> g.task(id, Nearby::see, e.context(), wide, y, heads, rows, cols));
     }
 
-    static void see(KernelContext kc, HalfFloatArray q, HalfFloatArray k, HalfFloatArray v, ShortArray y, int heads, int rows, int cols) {
+    static void see(KernelContext kc, HalfFloatArray table, HalfFloatArray y, int heads, int rows, int cols) {
         int[] asking = kc.allocateIntLocalArray(4096);
         int[] asked = kc.allocateIntLocalArray(2048);
         int[] told = kc.allocateIntLocalArray(2048);
@@ -73,7 +56,7 @@ final class Nearby {
         int wide = TornadoMath.min(AROUND, cols);
         int firstRow = from(top, high, rows);
         int firstCol = from(left, wide, cols);
-        int width = heads * HEAD;
+        int width = 3 * heads * HEAD;
 
         // questions: 4 x 8 pieces of 16 places x 16 numbers, two numbers together
         for (int i = thread; i < 4096; i += THREADS) {
@@ -82,7 +65,7 @@ final class Nearby {
             int r = top + place / BLOCK;
             int c = left + place % BLOCK;
             int at = (r * cols + c) * width + head * HEAD + piece % 8 * 16 + i % 8 * 2;
-            asking[i] = two(q, at, at + 1, r < rows && c < cols, r < rows && c < cols);
+            asking[i] = two(table, at, at + 1, r < rows && c < cols, r < rows && c < cols);
         }
         kc.localBarrier();
         HalfFloat[] q0 = kc.mmaLoadA(asking, 16, (warp * 8) * 512);
@@ -115,11 +98,11 @@ final class Nearby {
                 int piece = i / 64;
                 int deep = i / 4 % 16;
                 int one = first + piece % 4 * 8 + i % 4 * 2;
-                int number = head * HEAD + piece / 4 * 16 + deep;
-                asked[i] = two(k, at(one, wide, firstRow, firstCol, cols) * width + number, at(one + 1, wide, firstRow, firstCol, cols) * width + number, one < high * wide, one + 1 < high * wide);
+                int number = (heads + head) * HEAD + piece / 4 * 16 + deep;
+                asked[i] = two(table, at(one, wide, firstRow, firstCol, cols) * width + number, at(one + 1, wide, firstRow, firstCol, cols) * width + number, one < high * wide, one + 1 < high * wide);
                 int place = first + piece / 16 * 16 + deep;
-                int from = at(place, wide, firstRow, firstCol, cols) * width + head * HEAD + piece % 16 * 8 + i % 4 * 2;
-                told[i] = two(v, from, from + 1, place < high * wide, place < high * wide);
+                int from = at(place, wide, firstRow, firstCol, cols) * width + (2 * heads + head) * HEAD + piece % 16 * 8 + i % 4 * 2;
+                told[i] = two(table, from, from + 1, place < high * wide, place < high * wide);
             }
             kc.localBarrier();
             float newA = NEVER;
@@ -185,15 +168,16 @@ final class Nearby {
         allB = row[mine * 4 + 32] + row[mine * 4 + 33] + row[mine * 4 + 34] + row[mine * 4 + 35];
         int r = top + mine / BLOCK;
         int c = left + mine % BLOCK;
-        int to = (r * cols + c) * width + head * HEAD + four * 2;
+        int to = ((r * cols + c) * heads + head) * HEAD + four * 2;
+        int next = cols * heads * HEAD;
         for (int n = 0; n < 16; n++) {
             if (r < rows && c < cols) {
-                y.set(to + n * 8, LowPrecision.toBF16(sum[4 * n] / allA));
-                y.set(to + n * 8 + 1, LowPrecision.toBF16(sum[4 * n + 1] / allA));
+                y.set(to + n * 8, new HalfFloat(sum[4 * n] / allA));
+                y.set(to + n * 8 + 1, new HalfFloat(sum[4 * n + 1] / allA));
             }
             if (r + 1 < rows && c < cols) {
-                y.set(to + cols * width + n * 8, LowPrecision.toBF16(sum[4 * n + 2] / allB));
-                y.set(to + cols * width + n * 8 + 1, LowPrecision.toBF16(sum[4 * n + 3] / allB));
+                y.set(to + next + n * 8, new HalfFloat(sum[4 * n + 2] / allB));
+                y.set(to + next + n * 8 + 1, new HalfFloat(sum[4 * n + 3] / allB));
             }
         }
     }
