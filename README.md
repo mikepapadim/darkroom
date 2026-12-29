@@ -79,6 +79,17 @@ does not always do all you ask: here the lake did not freeze. A change of a 1024
 "Close", at the top of the page, ends the program and frees the GPU and the memory. A picture in the making ends after the step it is at first. In the terminal, Ctrl + C does the same;
 Ctrl + Z only pauses Darkroom, which then keeps its memory and port 8104.
 
+## Paint a part anew
+
+Press "Mark a part", brush over something, and say what belongs there. Only that part is painted again, and it fits into the light and the lines around it.
+Say nothing, and what was there goes away.
+
+![A loaf of bread becomes a sleeping cat, and a blue jug disappears. A red boat appears on a lake, and a balloon above a cabin](media/repaint.jpg)
+
+Left: the pictures before. "A sleeping ginger cat lying on the wooden table" over the bread, and no words over the jug, whose shadow stays, since it was not marked.
+Pixels that are not marked stay exactly as they were, but for a soft edge of about 40 pixels. The painter sees the picture with a hole in it, so it knows the
+place; after each of its four steps, the rest of the picture is put back. In a picture of 512 x 512 this took 5.9 and 8 s on an RTX 3070.
+
 ## Every picture remembers
 
 Click an earlier picture to see its words. "Use again" puts back its words, seed and size, and the same three gave the same picture, pixel for pixel, on the
