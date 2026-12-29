@@ -163,7 +163,7 @@ final class Check {
                         System.out.printf("%.1f s in all%n", (System.nanoTime() - began[0]) / 1e9);
                     }
                     long writing = System.nanoTime();
-                    Print.write(large, Path.of(System.getProperty("out")), "", 0, Print.FLUX);
+                    Print.write(large, Path.of(System.getProperty("out")), "", 0, Artist.FLUX_2.network);
                     System.out.printf("%.2f s to write it%n", (System.nanoTime() - writing) / 1e9);
                 }
                 case "moss-text" -> {

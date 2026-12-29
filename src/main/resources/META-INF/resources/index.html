@@ -348,7 +348,7 @@
         telling = name; $('story').replaceChildren();
         const answer = name && await fetch('api/story/' + name).catch(() => null);
         if (!answer?.ok || telling !== name) return;
-        const {words, seed, width, height, from, there, moss} = await answer.json();
+        const {words, seed, width, height, from, there, painter} = await answer.json();
         if (telling !== name || !words) return;
         const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick: () => { if (!$('go').disabled && !$('prompt').readOnly) onclick(); }});
         $('story').append(Object.assign(document.createElement('span'), {textContent: words, title: words}));
@@ -359,7 +359,7 @@
             const now = $('prompt').value;
             if (now !== words) { mine = now; $('undo').hidden = !now.trim(); }
             $('prompt').value = words; $('seed').value = seed;
-            document.querySelector(`[name=painter][value=${moss ? 'moss' : 'flux'}]`).checked = true; $('painter').onchange();
+            document.querySelector(`[name=painter][value=${painter}]`).checked = true; $('painter').onchange();
             const size = width === height ? width : Math.min(width, height) / 3 * 4;
             document.querySelector(`[name=shape][value=${width > height ? 'wide' : width < height ? 'tall' : 'square'}]`).checked = true;
             const choice = document.querySelector(`[name=size][value="${size}"]`); if (choice) { choice.checked = true; $('size').onchange(); }
