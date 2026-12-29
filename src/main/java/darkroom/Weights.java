@@ -77,7 +77,7 @@ final class Weights {
                     continue;
                 }
                 packed.clear();
-                long from = file.dataOffset() + info.offset() + (long) rows[i] * bytes;
+                long from = info.offset() + (long) rows[i] * bytes;
                 while (packed.hasRemaining()) {
                     if (channel.read(packed, from + packed.position()) < 0) {
                         throw new EOFException(file.path() + " ends too early");
