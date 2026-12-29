@@ -401,7 +401,7 @@
                 $('status').replaceChildren(end.seconds + ' s', ...(CLIP ? [Object.assign(button('Save film', e => save(pictures, e.target)), {className: 'main'})] : []), button(still ? 'Play' : 'Pause', e => { if (reel) e.target.textContent = (reel.on = !reel.on) ? 'Pause' : 'Play'; }), button('Full screen', () => $('print').requestFullscreen()));
             } else if (order.count) { choose(); $('status').textContent = end.seconds + ' s. Choose a draft.'; } else {
                 show($('sharp'), 'api/picture/' + end.file, false); pair(earlier); changeable(end.file); $('how').value = '';
-                saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed, order.from ? small && !order.larger : order.size < 1024, true);
+                saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed, order.from ? little && !order.larger : order.size < 1024, true);
             }
             wall();
         } catch (e) {
