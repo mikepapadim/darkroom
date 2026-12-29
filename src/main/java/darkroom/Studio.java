@@ -45,7 +45,7 @@ public class Studio {
     private static final Pattern REFUSED = Pattern.compile("\\b(nude|nudes|naked|nsfw|porn\\w*|sex|sexy|sexual\\w*|erotic\\w*|topless|hentai|genital\\w*|lingerie|undress\\w*)\\b", Pattern.CASE_INSENSITIVE);
 
     private static final String GPU = gpu();
-    private static final boolean ENLARGES = !Mac.HERE && !GPU.isEmpty();
+    private static final boolean NVIDIA = !Mac.HERE && !GPU.isEmpty();
 
     /** The name of the NVIDIA GPU as the driver tells it, or of the chip of a Mac, or nothing. */
     private static String gpu() {
@@ -74,12 +74,13 @@ public class Studio {
      * @param from   an earlier picture to change
      * @param larger whether to print that picture again at 1024 x 1024, with its own words
      * @param count  how many drafts to make, with seeds that follow each other
-     * @param painter who paints, as in {@link Artist}; only FLUX.2 changes a picture or prints it larger, also those of the others
+     * @param painter who paints, as in {@link Artist}; FLUX.2 does what the others cannot, also with their pictures
+     * @param agreed whether you agree to {@link Artist#licence}, which is asked before the download
      * @param id     any text that is new for each order, to stop it by
      * @param to     another picture of the same size, to paint the ones between it and the earlier one, as in {@link Morph}
      * @param mask   the part of the earlier picture to paint anew, as in {@link Repaint}; the rest stays as it is. Without words, what is there goes away
      */
-    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, String id, String mask, String to) {
+    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, Boolean agreed, String id, String mask, String to) {
     }
 
     /** What the thread of the GPU does for an order. */
@@ -97,12 +98,12 @@ public class Studio {
     /**
      * What the page asks for until it may paint.
      *
-     * @param enlarges whether this computer can make a finished picture larger; that was written for GPUs of NVIDIA
+     * @param nvidia whether this computer can make a finished picture larger, and paint with FLUX.3; both were written for GPUs of NVIDIA
      */
-    public record Status(boolean ready, String text, String problem, String gpu, boolean enlarges) {
+    public record Status(boolean ready, String text, String problem, String gpu, boolean nvidia) {
 
         Status(boolean ready, String text, String problem) {
-            this(ready, text, problem, GPU, ENLARGES);
+            this(ready, text, problem, GPU, NVIDIA);
         }
     }
 
@@ -207,7 +208,16 @@ public class Studio {
         }
         String prompt = words;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
-        Artist artist = earlier == null ? Artist.of(order.painter()) : Artist.FLUX_2;
+        Artist artist = Artist.of(order.painter());
+        if (earlier != null && (!artist.changes || larger || share != null || order.to() != null)) {
+            artist = Artist.FLUX_2;
+        }
+        if (artist == Artist.FLUX_3 && !NVIDIA) {
+            return Multi.createFrom().item(problem("FLUX.3 needs a GPU of NVIDIA."));
+        }
+        if (!artist.licence.isEmpty() && !Boolean.TRUE.equals(order.agreed()) && !artist.files.stream().allMatch(Files::there)) {
+            return Multi.createFrom().item(problem("Agree to the " + artist.licence + " first."));
+        }
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
         var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, artist, order.id(), share, order.to(), share == null ? null : Repaint.window(share, frame));
         if (prompt.isEmpty() || prompt.length() > 1500) {
@@ -242,7 +252,7 @@ public class Studio {
         } catch (IOException e) {
             return Multi.createFrom().item(problem("This picture is not in the gallery."));
         }
-        if (!ENLARGES) {
+        if (!NVIDIA) {
             return Multi.createFrom().item(problem("Enlarging needs a GPU of NVIDIA."));
         }
         if (order.times() != 2 && order.times() != 4 || !Enlargement.fits(made.frame().height(), made.frame().width(), order.times())) {
@@ -344,28 +354,29 @@ public class Studio {
         });
     }
 
-    /** Words that the page expects to be ordered soon. */
-    public record Soon(String prompt) {
+    /** Words that the page expects to be ordered soon, and who will paint, as in {@link Order}. */
+    public record Soon(String prompt, String painter) {
     }
 
     private final AtomicBoolean ahead = new AtomicBoolean();
 
     /**
-     * Reads words before a picture is ordered, so that the order can start with the painting. Only for FLUX.2, whose reader works on the GPU, and only
-     * if nothing else is going on: it does without, rather than being in the way.
+     * Reads words before a picture is ordered, so that the order can start with the painting. Only if the reader works on the GPU, and nothing
+     * else is going on: it does without, rather than being in the way.
      */
     @POST
     @jakarta.ws.rs.Path("read")
     public void readAhead(Soon soon) {
         String prompt = soon == null || soon.prompt() == null ? "" : soon.prompt().strip();
-        if (prompt.isEmpty() || prompt.length() > 1500 || refused(prompt) || prompts.containsKey(Artist.FLUX_2.key + " " + prompt) || !status.ready() || closing.get() || waiting.get() > 0
+        Artist wanted = Artist.of(soon == null ? null : soon.painter());
+        if (prompt.isEmpty() || prompt.length() > 1500 || refused(prompt) || prompts.containsKey(wanted.key + " " + prompt) || !wanted.readsOnGpu || !wanted.files.stream().allMatch(Files::there) || !status.ready() || closing.get() || waiting.get() > 0
                 || !ahead.compareAndSet(false, true)) {
             return;
         }
         gpu.execute(() -> {
             try {
-                if (waiting.get() == 0 && !closing.get() && (networks == null || artist == Artist.FLUX_2) && monitor.free() > 4.0 * (1 << 30)) {
-                    read(prompt, Artist.FLUX_2, 0, _ -> {
+                if (waiting.get() == 0 && !closing.get() && (networks == null || artist == wanted) && monitor.free() > 4.0 * (1 << 30)) {
+                    read(prompt, wanted, 0, _ -> {
                     });
                 }
             } catch (IOException | RuntimeException e) {

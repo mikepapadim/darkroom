@@ -25,7 +25,8 @@ final class Flux3Painter {
 
     /** Numbers for each word: what the reader thinks after eight of its layers. */
     static final int THOUGHTS = 8 * 2560;
-    static final int STEPS = Integer.getInteger("flux3.steps", 8);
+    /** From 8 to 16 steps pictures hardly change; with 6, things appear that do not belong there. */
+    static final int STEPS = 8;
     private static final int WIDTH = 3072;
     private static final int HEADS = 24;
     private static final int ALONE = 5;

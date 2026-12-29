@@ -10,9 +10,9 @@ import ai.beestream.jitnn.Tensor;
 /** Who paints. All of them think in the same patches, so one can go on where another stopped, and one {@link Developer} is enough. */
 enum Artist {
 
-    FLUX_2("flux", "FLUX.2 klein 4B", List.of(), true, Flux2::new),
-    MOSS("moss", "MOSS-Image", Files.TO_PAINT_WITH_MOSS, false, Moss::new),
-    FLUX_3("flux3", "FLUX.3 Image klein", Files.TO_PAINT_WITH_FLUX_3, true, Flux3::new);
+    FLUX_2("flux", "FLUX.2 klein 4B", List.of(), "", true, true, Flux2::new),
+    MOSS("moss", "MOSS-Image", Files.TO_PAINT_WITH_MOSS, "", false, false, Moss::new),
+    FLUX_3("flux3", "FLUX.3 Image klein", Files.TO_PAINT_WITH_FLUX_3, "FLUX Kommunity License", true, true, Flux3::new);
 
     /** What the page calls it. */
     final String key;
@@ -20,14 +20,20 @@ enum Artist {
     final String network;
     /** What must be downloaded when it is first chosen. */
     final List<Files> files;
+    /** What must be agreed to before that, or nothing for the Apache License. */
+    final String licence;
+    /** Whether it can change a picture as a whole. Everything else that begins with a picture is done by {@link #FLUX_2}. */
+    final boolean changes;
     /** Whether jitNN reads the words on the GPU, or jinfer on the CPU. */
     final boolean readsOnGpu;
     private final Supplier<Networks> networks;
 
-    Artist(String key, String network, List<Files> files, boolean readsOnGpu, Supplier<Networks> networks) {
+    Artist(String key, String network, List<Files> files, String licence, boolean changes, boolean readsOnGpu, Supplier<Networks> networks) {
         this.key = key;
         this.network = network;
         this.files = files;
+        this.licence = licence;
+        this.changes = changes;
         this.readsOnGpu = readsOnGpu;
         this.networks = networks;
     }
