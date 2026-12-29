@@ -515,7 +515,7 @@ public class Studio {
     private void work(Job job, Consumer<News> tell) throws IOException {
         long start = System.nanoTime();
         only(job.moss());
-        float[] read = read(job, tell);
+        float[] read = read(job.prompt(), job.moss(), job.seed(), tell);
         long began = System.nanoTime();
         tell.accept(new News("Painting", 0, since(start), null, null, job.seed(), null));
         if (job.moss() && mossPainter == null) {
@@ -566,29 +566,29 @@ public class Studio {
     }
 
     /** What the network has in mind after reading the words. */
-    private float[] read(Job job, Consumer<News> tell) throws IOException {
-        String key = (job.moss() ? "moss " : "flux ") + job.prompt();
+    private float[] read(String prompt, boolean moss, long seed, Consumer<News> tell) throws IOException {
+        String key = (moss ? "moss " : "flux ") + prompt;
         float[] read = prompts.get(key);
         if (read == null) {
             long began = System.nanoTime();
-            tell.accept(new News("Reading your words", 0, 0, null, null, job.seed(), null));
-            if (job.moss()) {
+            tell.accept(new News("Reading your words", 0, 0, null, null, seed, null));
+            if (moss) {
                 if (mossReader == null) {
                     mossReader = new MossReader(Files.MOSS_READER.path());
                 }
-                read = mossReader.read(job.prompt());
+                read = mossReader.read(prompt);
             } else {
                 if (reader == null) {
                     reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
                 }
-                read = reader.read(job.prompt()).toFloatArray();
+                read = reader.read(prompt).toFloatArray();
                 JitnnRuntime.reset();
             }
             if (prompts.size() >= 16) {
                 prompts.clear();
             }
             prompts.put(key, read);
-            monitor.took("read", job.moss() ? "jinfer" : "jitNN", job.moss() ? "CPU" : "GPU", System.nanoTime() - began);
+            monitor.took("read", moss ? "jinfer" : "jitNN", moss ? "CPU" : "GPU", System.nanoTime() - began);
         }
         return read;
     }
