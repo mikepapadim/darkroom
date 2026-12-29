@@ -299,11 +299,12 @@ public class Studio {
     @GET
     @jakarta.ws.rs.Path("pictures")
     @Produces(MediaType.APPLICATION_JSON)
-    public java.util.List<Picture> pictures() throws IOException {
+    public java.util.List<Picture> pictures(@jakarta.ws.rs.QueryParam("all") boolean all) throws IOException {
         java.nio.file.Files.createDirectories(GALLERY);
+        var liked = liked();
         try (var files = java.nio.file.Files.list(GALLERY)) {
-            return files.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".png")).sorted(java.util.Comparator.reverseOrder()).limit(24)
-                    .map(Picture::of).toList();
+            return files.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".png")).sorted(java.util.Comparator.reverseOrder()).limit(all ? Long.MAX_VALUE : 24)
+                    .map(name -> Picture.of(name, liked.contains(name))).toList();
         }
     }
 
@@ -341,12 +342,72 @@ public class Studio {
     /**
      * @param changeable whether its patches are there, so that it can be changed
      * @param small      whether a larger print of it can be made
+     * @param liked      whether it is one of the favourites
      */
-    public record Picture(String name, boolean changeable, boolean small) {
+    public record Picture(String name, boolean changeable, boolean small, String words, int width, int height, boolean liked) {
 
-        static Picture of(String name) {
+        private static final Map<String, Story> KNOWN = new ConcurrentHashMap<>(); // a picture never changes
+
+        static Picture of(String name, boolean liked) {
             boolean changeable = named(name) && java.nio.file.Files.exists(patchesOf(name));
-            return new Picture(name, changeable, changeable && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < Frame.of(1024, "wide").patches() * Painter.CHANNELS * 4L);
+            Story story = KNOWN.get(name);
+            if (story == null) {
+                try {
+                    story = Story.of(Print.made(GALLERY.resolve(name)));
+                    KNOWN.put(name, story);
+                } catch (IOException | RuntimeException e) {
+                    story = new Story("", 0, 0, 0, null, false, false); // not one of ours, or still being written
+                }
+            }
+            return new Picture(name, changeable, changeable && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < Frame.of(1024, "wide").patches() * Painter.CHANNELS * 4L,
+                    story.words(), story.width(), story.height(), liked);
+        }
+    }
+
+    private static final int SMALL = 256;
+
+    /** A small copy of a picture, made when it is first asked for. */
+    @GET
+    @jakarta.ws.rs.Path("small/{name}")
+    @Produces("image/png")
+    public byte[] small(@PathParam("name") String name) throws IOException {
+        Path file = GALLERY.resolve(name);
+        if (!name.matches("[0-9a-z-]+\\.png") || !java.nio.file.Files.exists(file)) {
+            throw new NotFoundException();
+        }
+        Path small = GALLERY.resolve("small").resolve(name);
+        if (!java.nio.file.Files.exists(small)) {
+            BufferedImage whole = javax.imageio.ImageIO.read(file.toFile());
+            if (whole == null) {
+                throw new NotFoundException();
+            }
+            java.nio.file.Files.createDirectories(small.getParent());
+            Path part = java.nio.file.Files.createTempFile(small.getParent(), "small", ".part");
+            javax.imageio.ImageIO.write(Print.smaller(whole, Math.max(1, Math.min(whole.getWidth(), whole.getHeight()) / SMALL)), "png", part.toFile());
+            java.nio.file.Files.move(part, small, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        return java.nio.file.Files.readAllBytes(small);
+    }
+
+    private static final Path LIKED = GALLERY.resolve("favourites.txt");
+
+    private static java.util.Set<String> liked() throws IOException {
+        return java.nio.file.Files.exists(LIKED) ? new java.util.TreeSet<>(java.nio.file.Files.readAllLines(LIKED)) : new java.util.TreeSet<>();
+    }
+
+    /** Makes a picture a favourite, or no longer one. */
+    @POST
+    @jakarta.ws.rs.Path("like/{name}/{yes}")
+    public synchronized void like(@PathParam("name") String name, @PathParam("yes") boolean yes, @HeaderParam("X-Darkroom") String page) throws IOException {
+        if (page == null) {
+            throw new ForbiddenException(); // as in close
+        }
+        if (!name.matches("[0-9a-z-]+\\.png") || !java.nio.file.Files.exists(GALLERY.resolve(name))) {
+            throw new NotFoundException();
+        }
+        var liked = liked();
+        if (yes ? liked.add(name) : liked.remove(name)) {
+            java.nio.file.Files.write(LIKED, liked);
         }
     }
 

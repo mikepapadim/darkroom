@@ -243,4 +243,16 @@ class DarkroomTest {
         all[70] = all[47 * 84 + 70] = 1;
         assertEquals(new Repaint.Window(0, 36, new Frame(48, 48), wide), Repaint.window(all, wide));
     }
+
+    @Test
+    void smallCopiesAreMeans() {
+        var image = new java.awt.image.BufferedImage(5, 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0, 0, 0xff0004);
+        image.setRGB(3, 1, 0x000800);
+        var small = Print.smaller(image, 2);
+        assertEquals(2, small.getWidth());
+        assertEquals(2, small.getHeight());
+        assertEquals(0x3f0001, small.getRGB(0, 0) & 0xffffff);
+        assertEquals(0x000200, small.getRGB(1, 0) & 0xffffff);
+    }
 }
