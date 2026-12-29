@@ -46,10 +46,13 @@ public class Studio {
 
     private static final String GPU = gpu();
 
-    /** The name of the NVIDIA GPU as the Linux driver tells it, or of the chip of a Mac, or nothing. */
+    /** The name of the NVIDIA GPU as the driver tells it, or of the chip of a Mac, or nothing. */
     private static String gpu() {
         if (Mac.HERE) {
             return Mac.chip();
+        }
+        if (Windows.HERE) {
+            return Windows.card();
         }
         try (var cards = java.nio.file.Files.newDirectoryStream(Path.of("/proc/driver/nvidia/gpus"))) {
             for (Path card : cards) {
