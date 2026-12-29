@@ -90,14 +90,14 @@ final class Painter {
             Tensor text = dense(prompt, "txt_in");
             for (int i = 0; i < DOUBLE; i++) {
                 String at = "double_blocks." + i + ".";
-                if (FUSED && !tooWide(TEXT + patches)) {
+                if (FUSED) {
                     Tensor ofPicture = linear(moved(x, forPicture[0], forPicture[1]), at + "img_attn.qkv");
                     Tensor ofText = linear(moved(text, forText[0], forText[1]), at + "txt_attn.qkv");
                     Tensor seen = seen(turned(ofText, ofPicture, 0, at, turn), turned(ofText, ofPicture, 1, at, turn), Kernels.columns(ofText, ofPicture, 2 * WIDTH, HEADS))
                             .toFloat().reshape(1, TEXT + patches, WIDTH);
                     x = x.add(linear(seen.narrow(1, TEXT, patches), at + "img_attn.proj").mul(forPicture[2]));
                     text = text.add(linear(seen.narrow(1, 0, TEXT), at + "txt_attn.proj").mul(forText[2]));
-                    x = x.add(think(moved(x, forPicture[3], forPicture[4]), at + "img_mlp.").mul(forPicture[5]));
+                    x = x.add(inParts(moved(x, forPicture[3], forPicture[4]), part -> think(part, at + "img_mlp.")).mul(forPicture[5]));
                     text = text.add(think(moved(text, forText[3], forText[4]), at + "txt_mlp.").mul(forText[5]));
                     continue;
                 }
@@ -124,6 +124,10 @@ final class Painter {
                     x = x.add(linear(Kernels.besideGated(seen, wide), at + "linear2").mul(forBoth[2]));
                     continue;
                 }
+                if (FUSED) {
+                    x = x.add(single(moved(x, forBoth[0], forBoth[1]), at, turn).mul(forBoth[2]));
+                    continue;
+                }
                 // questions, keys, values and the gated numbers, side by side
                 Tensor both = inParts(moved(x, forBoth[0], forBoth[1]), part -> {
                     Tensor[] wide = linear(part, at + "linear1").split(2, 3 * WIDTH, 2 * INNER);
@@ -136,6 +140,32 @@ final class Painter {
             Tensor[] last = dense(time, "final_layer.adaLN_modulation.1").reshape(1, 1, 2 * WIDTH).chunk(2, 2);
             return dense(moved(x.narrow(1, TEXT, wanted), last[0], last[1]), "final_layer.linear");
         });
+    }
+
+    /**
+     * A single block for more words and patches than fit at once. The wide table exists for some of them at a time, and what is kept of it is in 16 bits:
+     * a picture of 1024 x 1024 beside an earlier one would take 1.4 GB for its tables otherwise.
+     */
+    private Tensor single(Tensor x, String at, Tensor[] turn) {
+        int words = x.dim(1);
+        int parts = Math.ceilDiv(words, AT_ONCE);
+        var kept = new Tensor[4][parts]; // questions, keys, values and the gated numbers
+        for (int i = 0; i < parts; i++) {
+            int from = i * AT_ONCE;
+            int count = Math.min(AT_ONCE, words - from);
+            Tensor wide = linear(x.narrow(1, from, count), at + "linear1");
+            var here = new Tensor[] {turn[0].narrow(1, from, count), turn[1].narrow(1, from, count)};
+            kept[0][i] = turned(wide, 0, at, here);
+            kept[1][i] = turned(wide, 1, at, here);
+            kept[2][i] = Kernels.columns(wide, 2 * WIDTH, HEADS);
+            kept[3][i] = gated(wide.narrow(2, 3 * WIDTH, 2 * INNER)).half();
+        }
+        Tensor seen = seen(Tensor.cat(1, kept[0]), Tensor.cat(1, kept[1]), Tensor.cat(1, kept[2])).reshape(1, words, WIDTH);
+        var out = new Tensor[parts];
+        for (int i = 0; i < parts; i++) {
+            out[i] = linear(Tensor.cat(2, seen.narrow(1, i * AT_ONCE, kept[3][i].dim(1)), kept[3][i]).toFloat(), at + "linear2");
+        }
+        return Tensor.cat(1, out);
     }
 
     /** Works on some words or patches at a time, since the layers inside are up to nine times wider than what goes in and out. */
