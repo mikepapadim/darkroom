@@ -1,5 +1,9 @@
 package darkroom;
 
+import java.util.Arrays;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 import ai.beestream.jitnn.CustomOp;
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.Shape;
@@ -150,6 +154,47 @@ final class Kernels {
                 e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::beside, e.context(), seen, wide, y, total, width, seenCols, cols));
             }).build();
 
+    /** Tables of 16 bits, one below the other: jitNN joins only those of 32. There is one operation for each number of tables. */
+    private static final Map<Integer, CustomOp> JOINED = new ConcurrentHashMap<>();
+
+    private static CustomOp joined(int tables) {
+        var types = new DType[tables];
+        Arrays.fill(types, DType.F16);
+        return CustomOp.builder("darkroomJoined" + tables).inputs(types).output((in, a) -> Shape.of(1, Arrays.stream(in).mapToInt(t -> t.dim(1)).sum(), in[0].dim(2), in[0].dim(3)), DType.F16).launch((e, n) -> {
+            HalfFloatArray y = e.f16(n.out(0));
+            int before = 0;
+            for (int i = 0; i < tables; i++) {
+                HalfFloatArray x = e.f16(n.in(i));
+                int total = n.in(i).numel();
+                int first = before;
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::joined, e.context(), x, y, total, first));
+                before += total;
+            }
+        }).build();
+    }
+
+    /** What the heads saw, for some of the words, and beside it their gated numbers. Attribute: the first of these words. */
+    private static final CustomOp BESIDE_PART = CustomOp.builder("darkroomBesidePart").inputs(DType.F16, DType.F16)
+            .output((in, a) -> Shape.of(1, in[1].dim(1), in[0].dim(2) * HEAD + in[1].dim(2)), DType.F32).launch((e, n) -> {
+                int seenCols = n.in(0).dim(2) * HEAD;
+                int width = n.out(0).dim(2);
+                int total = n.out(0).numel();
+                int first = n.iattr[0];
+                HalfFloatArray seen = e.f16(n.in(0));
+                HalfFloatArray gated = e.f16(n.in(1));
+                FloatArray y = e.f32(n.out(0));
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::besidePart, e.context(), seen, gated, y, total, width, seenCols, first));
+            }).build();
+
+    /** Tables [1, words, heads, 128] in 16 bits, one below the other. */
+    static Tensor joined(Tensor... tables) {
+        return tables.length == 1 ? tables[0] : JOINED.computeIfAbsent(tables.length, Kernels::joined).apply(tables);
+    }
+
+    static Tensor beside(Tensor seen, Tensor gated, int first) {
+        return BESIDE_PART.apply(new int[] {first}, new float[0], seen, gated);
+    }
+
     static Tensor turned(Tensor wide, int column, Tensor scale, Tensor cos, Tensor sin, int heads) {
         return TURNED.apply(new int[] {column, heads}, new float[0], wide, scale, cos, sin);
     }
@@ -214,6 +259,26 @@ final class Kernels {
         int i = kc.globalIdx;
         if (i < total) {
             y.set(to + i, new HalfFloat(wide.get(i / width * cols + column + i % width)));
+        }
+    }
+
+    static void joined(KernelContext context, HalfFloatArray x, HalfFloatArray y, int total, int first) {
+        int i = context.globalIdx;
+        if (i < total) {
+            y.set(first + i, x.get(i));
+        }
+    }
+
+    static void besidePart(KernelContext context, HalfFloatArray seen, HalfFloatArray gated, FloatArray y, int total, int width, int seenCols, int first) {
+        int i = context.globalIdx;
+        if (i < total) {
+            int row = i / width;
+            int col = i % width;
+            if (col < seenCols) {
+                y.set(i, seen.get((first + row) * seenCols + col).getFloat32());
+            } else {
+                y.set(i, gated.get(row * (width - seenCols) + col - seenCols).getFloat32());
+            }
         }
     }
 

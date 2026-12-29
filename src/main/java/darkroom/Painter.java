@@ -160,10 +160,10 @@ final class Painter {
             kept[2][i] = Kernels.columns(wide, 2 * WIDTH, HEADS);
             kept[3][i] = gated(wide.narrow(2, 3 * WIDTH, 2 * INNER)).half();
         }
-        Tensor seen = seen(Tensor.cat(1, kept[0]), Tensor.cat(1, kept[1]), Tensor.cat(1, kept[2])).reshape(1, words, WIDTH);
+        Tensor seen = seen(Kernels.joined(kept[0]), Kernels.joined(kept[1]), Kernels.joined(kept[2]));
         var out = new Tensor[parts];
         for (int i = 0; i < parts; i++) {
-            out[i] = linear(Tensor.cat(2, seen.narrow(1, i * AT_ONCE, kept[3][i].dim(1)), kept[3][i]).toFloat(), at + "linear2");
+            out[i] = linear(Kernels.beside(seen, kept[3][i], i * AT_ONCE), at + "linear2");
         }
         return Tensor.cat(1, out);
     }
