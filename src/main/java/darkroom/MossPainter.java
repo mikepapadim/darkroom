@@ -6,6 +6,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 
@@ -94,9 +95,8 @@ final class MossPainter {
         Tensor[] turn = turns(frame, words);
         Tensor[] turnOfWords = {turn[0].narrow(1, patches, words), turn[1].narrow(1, patches, words)};
         return Grad.inference(() -> {
-            Tensor time = dense(dense(clock(level), "time_embedding.0").silu(), "time_embedding.2");
-            Tensor[] move = dense(time, "shared_block_modulation").reshape(1, 1, 6 * WIDTH).chunk(6, 2);
-            Tensor[] last = dense(time, "video_head_modulation").reshape(1, 1, 2 * WIDTH).chunk(2, 2);
+            Tensor[] move = told(level, "shared_block_modulation");
+            Tensor[] last = told(level, "video_head_modulation");
 
             Tensor text = biased(prompt, "text_embedder.proj");
             for (int i = 0; i < 2; i++) {
@@ -204,14 +204,23 @@ final class MossPainter {
         });
     }
 
-    private static Tensor clock(float level) {
+    private final Map<List<Object>, float[]> told = new HashMap<>();
+
+    /** Shifts, scales and gates, which depend on nothing but the noise level. */
+    private Tensor[] told(float level, String name) {
+        float[] numbers = told.computeIfAbsent(List.of(name, level), _ ->
+                weights.row(weights.row(Painter.silu(weights.row(clock(level), "time_embedding.0")), "time_embedding.2"), name));
+        return Tensor.of(numbers, 1, 1, numbers.length).chunk(numbers.length / WIDTH, 2);
+    }
+
+    private static float[] clock(float level) {
         float[] waves = new float[256];
         for (int i = 0; i < 128; i++) {
             double angle = level * 1000.0 * Math.pow(10000, -i / 128.0);
             waves[i] = (float) Math.cos(angle);
             waves[128 + i] = (float) Math.sin(angle);
         }
-        return Tensor.of(waves, 1, 256);
+        return waves;
     }
 
     private Tensor linear(Tensor x, String name) {

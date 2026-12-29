@@ -25,6 +25,7 @@
 //SOURCES src/main/java/darkroom/Flux3Layer.java
 //SOURCES src/main/java/darkroom/Flux3Painter.java
 //SOURCES src/main/java/darkroom/Frame.java
+//SOURCES src/main/java/darkroom/Gpu.java
 //SOURCES src/main/java/darkroom/Kernels.java
 //SOURCES src/main/java/darkroom/Layers.java
 //SOURCES src/main/java/darkroom/Mac.java

@@ -312,7 +312,19 @@ An enlargement from 1024 to 2048 took 16.2 s in its first version, and takes 9.2
 TornadoVM took that `if` as a sign that the old contents matter, and copied the empty table to the GPU first. Fewer and larger tiles, norms that are part of the convolutions, and reading the enlarger from the disk
 while the scanner works did the rest. The PNG is compressed on all cores: 0.27 s instead of 1.15 s for 4096 x 4096.
 
-The networks stay in the memory of the host between pictures. Copying the painter's 2.6 GB to the GPU takes about 2 s of each picture on this computer, whose
+Small pictures no longer wait for the networks. Reader, painter and developer stay on the GPU together for the next FLUX.2 picture of the same shape, up to 512 x 512:
+
+| 512 x 512, on an RTX 3070 | Before | Now |
+| --- | --- | --- |
+| First picture | 11.5 s | 9.0 to 10.5 s |
+| Next ones, with other words | 7.1 to 7.8 s | 2.5 to 2.9 s |
+| Memory of the painter on the GPU | 4.5 GB | 3.1 GB |
+
+A profile had shown that two thirds of such a picture went into copying the same weights to the GPU again. All three fit since the CPU works out the layers that know nothing but
+the noise level: 141 million weights for a single row of numbers, which the GPU had unpacked to 32 bits. The results are remembered, because every picture of a size has the same four levels.
+This needs 6.3 GB of free memory on the GPU; with less, the networks take turns as before. After a minute without orders the GPU is cleared for other programs.
+
+With larger pictures the networks take turns, and stay in the memory of the host between pictures. Copying the painter's 2.3 GB to the GPU takes about 2 s of each picture on this computer, whose
 PCIe link was found to run at generation 1 instead of 4 in all the measurements above. On a day when it ran at generation 4, a second picture took 10.6 s and four drafts 10.3 s.
 
 The reader unpacks only the words of the prompt from its table of 151,936, in Java on the CPU. When the GPU unpacked them all, reading took 3.2 s; now it takes 1.9 s, with

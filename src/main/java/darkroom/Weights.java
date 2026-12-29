@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.IntStream;
 
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
@@ -111,6 +112,80 @@ final class Weights {
             int low = packed.get(at + part * 64 + quarter % 2 * 32 + place) >> quarter / 2 * 4 & 15;
             int high = packed.get(at + 128 + part * 32 + place) >> quarter * 2 & 3;
             numbers[to + i] = all * packed.get(at + 192 + i / 16) * ((high << 4 | low) - 32);
+        }
+    }
+
+    /**
+     * The layer of this name for a single row, on the CPU and straight from the file. A table for one row is used up as fast as it can be read, so
+     * taking it to the GPU costs more than the product.
+     */
+    float[] row(float[] x, String name) {
+        var weight = numbers(name + ".weight");
+        var bias = file.tensorInfos().containsKey(name + ".bias") ? numbers(name + ".bias") : null;
+        var y = new float[dims(name + ".weight")[0]];
+        IntStream.range(0, y.length).parallel().forEach(i -> {
+            var row = new float[x.length];
+            weight.read(i * x.length, row);
+            y[i] = product(row, x);
+        });
+        if (bias != null) {
+            var more = new float[y.length];
+            bias.read(0, more);
+            for (int i = 0; i < y.length; i++) {
+                y[i] += more[i];
+            }
+        }
+        return y;
+    }
+
+    /** Eight sums side by side, which the processor adds to at the same time. */
+    static float product(float[] a, float[] b) {
+        float s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0;
+        int i = 0;
+        for (; i <= a.length - 8; i += 8) {
+            s0 += a[i] * b[i];
+            s1 += a[i + 1] * b[i + 1];
+            s2 += a[i + 2] * b[i + 2];
+            s3 += a[i + 3] * b[i + 3];
+            s4 += a[i + 4] * b[i + 4];
+            s5 += a[i + 5] * b[i + 5];
+            s6 += a[i + 6] * b[i + 6];
+            s7 += a[i + 7] * b[i + 7];
+        }
+        for (; i < a.length; i++) {
+            s0 += a[i] * b[i];
+        }
+        return s0 + s1 + (s2 + s3) + (s4 + s5 + (s6 + s7));
+    }
+
+    private interface Numbers {
+
+        void read(int from, float[] to);
+    }
+
+    /** Numbers of a file that are not packed, in 16 or 32 bits. */
+    private Numbers numbers(String name) {
+        var info = file.info(name);
+        long numbers = java.util.Arrays.stream(info.shape()).reduce(1, (a, b) -> a * b);
+        boolean half = info.type().name().equals("BF16");
+        if (!half && !info.type().name().equals("F32")) {
+            throw new IllegalArgumentException(name + " is packed as " + info.type());
+        }
+        try (var channel = FileChannel.open(file.path())) {
+            var bytes = channel.map(FileChannel.MapMode.READ_ONLY, info.offset(), numbers * (half ? 2 : 4)).order(ByteOrder.LITTLE_ENDIAN);
+            if (!half) {
+                return bytes.asFloatBuffer()::get;
+            }
+            var all = bytes.asShortBuffer();
+            return (from, to) -> {
+                var some = new short[to.length];
+                all.get(from, some);
+                for (int i = 0; i < to.length; i++) {
+                    to[i] = Float.intBitsToFloat(some[i] << 16);
+                }
+            };
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 

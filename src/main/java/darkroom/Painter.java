@@ -82,10 +82,9 @@ final class Painter {
         Tensor picture = earlier == null ? noisy : Tensor.cat(1, noisy, earlier);
         Tensor[] turn = turns(frame, before);
         return Grad.inference(() -> {
-            Tensor time = dense(dense(clock(level), "time_in.in_layer").silu(), "time_in.out_layer").silu();
-            Tensor[] forPicture = dense(time, "double_stream_modulation_img.lin").reshape(1, 1, 6 * WIDTH).chunk(6, 2);
-            Tensor[] forText = dense(time, "double_stream_modulation_txt.lin").reshape(1, 1, 6 * WIDTH).chunk(6, 2);
-            Tensor[] forBoth = dense(time, "single_stream_modulation.lin").reshape(1, 1, 3 * WIDTH).chunk(3, 2);
+            Tensor[] forPicture = told(level, "double_stream_modulation_img.lin");
+            Tensor[] forText = told(level, "double_stream_modulation_txt.lin");
+            Tensor[] forBoth = told(level, "single_stream_modulation.lin");
 
             Tensor x = dense(picture, "img_in");
             Tensor text = dense(prompt, "txt_in");
@@ -138,7 +137,7 @@ final class Painter {
                 Tensor out = Tensor.cat(2, attention(a[0], a[1], a[2], turn), both.narrow(2, 3 * WIDTH, INNER));
                 x = x.add(linear(out, at + "linear2").mul(forBoth[2]));
             }
-            Tensor[] last = dense(time, "final_layer.adaLN_modulation.1").reshape(1, 1, 2 * WIDTH).chunk(2, 2);
+            Tensor[] last = told(level, "final_layer.adaLN_modulation.1");
             return dense(moved(x.narrow(1, TEXT, wanted), last[0], last[1]), "final_layer.linear");
         });
     }
@@ -291,14 +290,33 @@ final class Painter {
         return new Tensor[] {Tensor.persistent(Tensor.of(cos, 1, words, 1, 64, 1)), Tensor.persistent(Tensor.of(sin, 1, words, 1, 64, 1))};
     }
 
-    static Tensor clock(float level) {
+    private final Map<List<Object>, float[]> told = new HashMap<>();
+
+    /** Shifts, scales and gates: all that these layers know is the noise level, and every picture has the same few. */
+    private Tensor[] told(float level, String name) {
+        float[] numbers = told.computeIfAbsent(List.of(name, level), _ -> {
+            float[] time = weights.row(silu(weights.row(clock(level), "time_in.in_layer")), "time_in.out_layer");
+            return weights.row(silu(time), name);
+        });
+        return Tensor.of(numbers, 1, 1, numbers.length).chunk(numbers.length / WIDTH, 2);
+    }
+
+    static float[] silu(float[] x) {
+        var y = new float[x.length];
+        for (int i = 0; i < x.length; i++) {
+            y[i] = (float) (x[i] / (1 + Math.exp(-x[i])));
+        }
+        return y;
+    }
+
+    static float[] clock(float level) {
         float[] waves = new float[256];
         for (int i = 0; i < 128; i++) {
             double angle = level * 1000.0 * Math.exp(-Math.log(10000) * i / 128);
             waves[i] = (float) Math.cos(angle);
             waves[128 + i] = (float) Math.sin(angle);
         }
-        return Tensor.of(waves, 1, 256);
+        return waves;
     }
 
     private Tensor linear(Tensor x, String name) {
