@@ -123,6 +123,11 @@ final class Enlarger {
         return new Tensor[] {Tensor.of(cos, cos.length), Tensor.of(sin, sin.length)};
     }
 
+    /** Begins to read the network while the GPU still does something else. */
+    void readAhead() {
+        weights.readAhead();
+    }
+
     void release() {
         weights.release();
     }

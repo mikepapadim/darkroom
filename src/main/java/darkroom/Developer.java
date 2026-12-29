@@ -51,8 +51,7 @@ final class Developer extends Layers {
     }
 
     /**
-     * Several pictures of one shape. Each half of the decoder goes over all of them before the GPU is cleared, so its plan is built and its
-     * weights are copied only once.
+     * Several pictures of one shape. The plan is built and the weights are copied only once.
      */
     void develop(float[][] pictures, int rows, int cols, Developed each) throws IOException {
         var points = new float[pictures.length][];
@@ -64,7 +63,6 @@ final class Developer extends Layers {
 
     /** The same for pictures that are points already, [channels, h, w]: each becomes 8 x 8 pixels. */
     void developPoints(float[][] pictures, int h, int w, Developed each) throws IOException {
-        int channels = weights.get("decoder.conv_in.weight").dims()[1];
         if (JitnnRuntime.onMetal()) {
             for (int i = 0; i < pictures.length; i++) {
                 float[] pixels = onMetal(pictures[i], h, w);
@@ -73,33 +71,22 @@ final class Developer extends Layers {
             }
             return;
         }
-        var middles = new float[pictures.length][];
-        for (int i = 0; i < pictures.length; i++) {
-            float[] points = pictures[i];
-            middles[i] = Grad.inference(() -> {
-                Tensor p = Tensor.of(points, 1, channels, h, w);
-                p = weights.containsKey("post_quant_conv.weight") ? conv(p, "post_quant_conv", 0) : p;
-                return middle(conv(p, "decoder.conv_in", 1), "decoder.");
-            }).toFloatArray();
-        }
-        JitnnRuntime.reset();
         var kept = new HashMap<String, Tensor>();
         try {
-            for (int i = 0; i < middles.length; i++) {
-                each.picture(i, enlarge(middles[i], h, w, kept));
-                middles[i] = null;
+            for (int i = 0; i < pictures.length; i++) {
+                each.picture(i, decode(pictures[i], h, w, kept));
             }
         } finally {
             clear(kept);
         }
     }
 
-    /** The large part of the decoder, the fast way if that works. */
-    private float[] enlarge(float[] middle, int h, int w, Map<String, Tensor> kept) {
+    /** The fast way if that works. */
+    private float[] decode(float[] points, int h, int w, Map<String, Tensor> kept) {
         // what is left of the picture before may be too much for the next one, so it gets a second try on a clear GPU
         for (int attempt = kept.isEmpty() ? 1 : 0; ON_GPU && attempt < 2; attempt++) {
             try {
-                return onGpu(middle, h, w, kept);
+                return onGpu(points, h, w, kept);
             } catch (RuntimeException e) {
                 clear(kept);
                 if (attempt == 1) {
@@ -107,6 +94,12 @@ final class Developer extends Layers {
                 }
             }
         }
+        float[] middle = Grad.inference(() -> {
+            Tensor p = Tensor.of(points, 1, channels(), h, w);
+            p = weights.containsKey("post_quant_conv.weight") ? conv(p, "post_quant_conv", 0) : p;
+            return middle(conv(p, "decoder.conv_in", 1), "decoder.");
+        }).toFloatArray();
+        JitnnRuntime.reset();
         var picture = new Planes(middle, 512, h, w);
         for (int block = 0; block < 4; block++) {
             String at = "decoder.up_blocks." + block + ".";
@@ -118,6 +111,10 @@ final class Developer extends Layers {
             }
         }
         return normalised(picture, "decoder.conv_norm_out", "decoder.conv_out").values();
+    }
+
+    private int channels() {
+        return weights.get("decoder.conv_in.weight").dims()[1];
     }
 
     private float[] points(float[] patches, int rows, int cols) {
@@ -133,20 +130,23 @@ final class Developer extends Layers {
         return points;
     }
 
-    /** The large part of the decoder, in 16 bits and without leaving the GPU. */
-    private float[] onGpu(float[] middle, int h, int w, Map<String, Tensor> kept) {
+    /** In 16 bits and without leaving the GPU. */
+    private float[] onGpu(float[] points, int h, int w, Map<String, Tensor> kept) {
         Tensor pixels = Grad.inference(() -> {
-            Tensor x = Tensor.of(middle, 1, 512, h, w).half();
+            Tensor x = Tensor.of(points, 1, channels(), h, w).half();
+            x = weights.containsKey("post_quant_conv.weight") ? halfConv(x, "post_quant_conv", kept) : x;
+            x = halfMiddle(halfConv(x, "decoder.conv_in", kept), "decoder.", kept);
             for (int block = 0; block < 4; block++) {
                 String at = "decoder.up_blocks." + block + ".";
                 for (int i = 0; i < 3; i++) {
                     x = halfResidual(x, at + "resnets." + i + ".", kept);
                 }
                 if (block < 3) {
-                    x = halfConv(Kernels.twice(x), at + "upsamplers.0.conv", kept);
+                    String twice = at + "upsamplers.0.conv";
+                    x = Kernels.twiceConvolution(x, keep(twice + ".weight", kept), keep(twice + ".bias", kept));
                 }
             }
-            return halfConv(halfNorm(x, "decoder.conv_norm_out", kept), "decoder.conv_out", kept).to(DType.F32);
+            return halfNormConv(x, "decoder.conv_norm_out", "decoder.conv_out", null, kept).to(DType.F32);
         });
         return pixels.toFloatArray();
     }

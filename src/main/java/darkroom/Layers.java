@@ -59,14 +59,22 @@ abstract class Layers {
         return residual(attention(residual(x, at + "mid_block.resnets.0."), at + "mid_block.attentions.0."), at + "mid_block.resnets.1.");
     }
 
-    Tensor halfResidual(Tensor x, String at, Map<String, Tensor> kept) {
-        Tensor y = halfConv(halfNorm(x, at + "norm1", kept), at + "conv1", kept);
-        y = halfConv(halfNorm(y, at + "norm2", kept), at + "conv2", kept);
-        return halfSum(y, weights.containsKey(at + "conv_shortcut.weight") ? halfConv(x, at + "conv_shortcut", kept) : x);
+    Tensor halfMiddle(Tensor x, String at, Map<String, Tensor> kept) {
+        x = halfResidual(x, at + "mid_block.resnets.0.", kept);
+        String all = at + "mid_block.attentions.0.";
+        Tensor h = Kernels.norm(x, keep(all + "group_norm.weight", kept), keep(all + "group_norm.bias", kept));
+        Tensor seen = Kernels.look(halfConv(h, all + "to_q", kept), halfConv(h, all + "to_k", kept), halfConv(h, all + "to_v", kept));
+        return halfResidual(halfSum(x, halfConv(seen, all + "to_out.0", kept)), at + "mid_block.resnets.1.", kept);
     }
 
-    Tensor halfNorm(Tensor x, String name, Map<String, Tensor> kept) {
-        return Kernels.normSilu(x, keep(name + ".weight", kept), keep(name + ".bias", kept));
+    Tensor halfResidual(Tensor x, String at, Map<String, Tensor> kept) {
+        Tensor y = halfNormConv(x, at + "norm1", at + "conv1", null, kept);
+        return halfNormConv(y, at + "norm2", at + "conv2", weights.containsKey(at + "conv_shortcut.weight") ? halfConv(x, at + "conv_shortcut", kept) : x, kept);
+    }
+
+    /** @param same what the result is added to, or null */
+    Tensor halfNormConv(Tensor x, String norm, String conv, Tensor same, Map<String, Tensor> kept) {
+        return Kernels.normConvolution(x, keep(norm + ".weight", kept), keep(norm + ".bias", kept), keep(conv + ".weight", kept), keep(conv + ".bias", kept), same);
     }
 
     static Tensor halfSum(Tensor a, Tensor b) {
@@ -79,11 +87,15 @@ abstract class Layers {
         return Kernels.convolution(x, keep(name + ".weight", kept), keep(name + ".bias", kept));
     }
 
-    /** A weight that stays on the GPU: in 16 bits for a convolution, in 32 for a norm or a bias. */
+    /** A weight that stays on the GPU: in 16 bits for a convolution or a product, in 32 for a norm or a bias. */
     Tensor keep(String name, Map<String, Tensor> kept) {
         return kept.computeIfAbsent(name, n -> {
             Weight w = weights.get(n);
-            return w.dims().length == 4 ? Tensor.persistentHalf(w.values(), w.dims()) : Tensor.persistent(Tensor.of(w.values(), w.dims()));
+            return switch (w.dims().length) {
+                case 4 -> Tensor.persistentHalf(w.values(), w.dims());
+                case 2 -> Tensor.persistentHalf(w.values(), w.dims()[0], w.dims()[1], 1, 1); // the same as a convolution of 1 x 1
+                default -> Tensor.persistent(Tensor.of(w.values(), w.dims()));
+            };
         });
     }
 

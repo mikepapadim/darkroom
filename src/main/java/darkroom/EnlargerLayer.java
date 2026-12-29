@@ -117,11 +117,9 @@ final class EnlargerLayer {
 
     /** 32 numbers of 8 bits after the scale that they share. */
     static void unpacked(KernelContext kc, ByteArray packed, HalfFloatArray y, int total) {
-        int i = kc.globalIdx;
-        if (i < total) {
-            int block = i / 32 * 34;
-            y.set(i, new HalfFloat(packed.getHalfFloat(block).getFloat32() * packed.get(block + 2 + i % 32)));
-        }
+        int i = Kernels.one(kc, total);
+        int block = i / 32 * 34;
+        y.set(i, new HalfFloat(packed.getHalfFloat(block).getFloat32() * packed.get(block + 2 + i % 32)));
     }
 
     /** 128 threads share one place. */
@@ -194,16 +192,12 @@ final class EnlargerLayer {
     }
 
     static void addBoth(KernelContext kc, FloatArray x, HalfFloatArray more, HalfFloatArray by, FloatArray always, FloatArray y, int total, int width, int gate, int first) {
-        int i = kc.globalIdx;
-        if (i < total) {
-            y.set(i, x.get(i) + more.get(i).getFloat32() * by.get(gate + i % width).getFloat32() + always.get(first + i % width));
-        }
+        int i = Kernels.one(kc, total);
+        y.set(i, x.get(i) + more.get(i).getFloat32() * by.get(gate + i % width).getFloat32() + always.get(first + i % width));
     }
 
     static void add(KernelContext kc, FloatArray x, HalfFloatArray more, HalfFloatArray by, FloatArray y, int total, int width, int from, int gate) {
-        int i = kc.globalIdx;
-        if (i < total) {
-            y.set(from + i, x.get(from + i) + more.get(i).getFloat32() * by.get(gate + i % width).getFloat32());
-        }
+        int i = Kernels.one(kc, total);
+        y.set(from + i, x.get(from + i) + more.get(i).getFloat32() * by.get(gate + i % width).getFloat32());
     }
 }

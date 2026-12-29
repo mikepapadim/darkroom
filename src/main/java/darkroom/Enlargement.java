@@ -14,9 +14,9 @@ import ai.beestream.jitnn.JitnnRuntime;
  */
 final class Enlargement {
 
-    /** The autoencoder works on tiles of this many pixels, which overlap by a quarter. */
-    private static final int TILE = 1024;
-    private static final double OVERLAP = .25;
+    /** The autoencoder works on tiles of this many pixels at most, which overlap by so many. */
+    private static final int TILE = 1120;
+    private static final int OVERLAP = 128;
     /** A point is this many pixels wide. */
     private static final int POINT = 8;
     private static final int COLOURS = 3;
@@ -44,9 +44,17 @@ final class Enlargement {
         float[] plain = plain(picture, rows, cols, times);
         int paddedRows = padded(high);
         int paddedCols = padded(wide);
-        float[] points = scan(pad(plain, high, wide, paddedRows, paddedCols), paddedRows, paddedCols);
-        progress.now("sharpen", .2);
-        points = sharpen(points, paddedRows / POINT, paddedCols / POINT, Enlarger.strength(times));
+        var enlarger = new Enlarger(network);
+        float[] points;
+        try {
+            enlarger.readAhead();
+            points = scan(pad(plain, high, wide, paddedRows, paddedCols), paddedRows, paddedCols);
+            progress.now("sharpen", .2);
+            points = enlarger.sharpen(points, paddedRows / POINT, paddedCols / POINT, Enlarger.strength(times));
+        } finally {
+            enlarger.release();
+            JitnnRuntime.reset();
+        }
         progress.now("develop", .4);
         float[] sharp = develop(points, paddedRows, paddedCols, high, wide, progress);
         colour(sharp, plain, high, wide);
@@ -69,16 +77,6 @@ final class Enlargement {
             whole.add(scanned[i], tiles.get(i).points());
         }
         return times(whole.picture(), SCALE);
-    }
-
-    private float[] sharpen(float[] points, int rows, int cols, float strength) throws IOException {
-        var enlarger = new Enlarger(network);
-        try {
-            return enlarger.sharpen(points, rows, cols, strength);
-        } finally {
-            enlarger.release();
-            JitnnRuntime.reset();
-        }
     }
 
     private float[] develop(float[] points, int rows, int cols, int high, int wide, Progress progress) throws IOException {
@@ -146,12 +144,12 @@ final class Enlargement {
     }
 
     private static int count(int side) {
-        return side <= TILE ? 1 : 1 + (int) Math.ceil((side - TILE) / (TILE * (1 - OVERLAP)));
+        return side <= TILE ? 1 : 1 + Math.ceilDiv(side - TILE, TILE - OVERLAP);
     }
 
     private static int tile(int side) {
         int count = count(side);
-        return count == 1 ? side : Math.min(TILE, (int) Math.ceil((side + (count - 1) * TILE * OVERLAP) / count / 16) * 16);
+        return count == 1 ? side : Math.min(TILE, Math.ceilDiv(side + (count - 1) * OVERLAP, count * 16) * 16);
     }
 
     private static int[] starts(int side, int tile) {
