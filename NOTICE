@@ -13,6 +13,12 @@ MOSS-Image-SFT, OpenMOSS Team, Apache License 2.0; GGUF version by Unsloth. The 
 MOSS-Image-SFT 4 steps (LoRA), akhaliq, Apache License 2.0
 Qwen3.5 9B, Alibaba Cloud, Apache License 2.0; GGUF version by Unsloth
 
+Kandinsky ImageSR 2.0 Flash, Kandinsky Lab, MIT License; GGUF version by the same. The order of its layers in Enlarger.java and the way a whole picture is
+enlarged in Enlargement.java follow the publishers' code
+Autoencoder of FLUX.1 [schnell], Black Forest Labs, Apache License 2.0
+
+src/main/java/darkroom/Nearby.java is adapted from FlashMma.java of jitNN, Beestream AI, Apache License 2.0: its keys lie in a window around each place here.
+
 src/main/resources/preview.txt was fitted with the encoder of FLUX.2 klein 4B on eight pictures made with that model.
 
 FLUX is a name of Black Forest Labs. They do not endorse this demo.

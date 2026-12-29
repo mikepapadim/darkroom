@@ -40,12 +40,63 @@ class DarkroomTest {
     @Test
     void fileSaysWhereItComesFrom(@TempDir Path folder) throws Exception {
         Path file = folder.resolve("a.png");
-        Print.write(new BufferedImage(336, 192, BufferedImage.TYPE_INT_RGB), file, "A fox, naïve", 7, true);
+        Print.write(new BufferedImage(336, 192, BufferedImage.TYPE_INT_RGB), file, "A fox, naïve", 7, Print.MOSS);
         String bytes = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
         assertTrue(bytes.contains("AI-generated image") && bytes.contains("A fox, naïve"));
         assertTrue(bytes.contains("digitalsourcetype/trainedAlgorithmicMedia"));
         assertEquals(336, ImageIO.read(file.toFile()).getWidth());
         assertEquals(new Print.Made("A fox, naïve", 7, Frame.of(256, "wide"), true), Print.made(file));
+    }
+
+    /** Pixels in several strips, with every kind of row: smooth, random, and alike. */
+    @Test
+    void writesAllPixels(@TempDir Path folder) throws Exception {
+        var image = new BufferedImage(71, 150, BufferedImage.TYPE_INT_RGB);
+        var random = new java.util.Random(1);
+        for (int i = 0; i < 71 * 150; i++) {
+            int y = i / 71;
+            image.setRGB(i % 71, y, y < 50 ? (i % 71 * 3) << 16 | y << 8 : y < 110 ? random.nextInt(1 << 24) : 0x123456);
+        }
+        Path file = folder.resolve("a.png");
+        Png.write(image, java.util.Map.of("Software", "Darkroom"), file);
+        assertArrayEquals(image.getRGB(0, 0, 71, 150, null, 0, 71), ImageIO.read(file.toFile()).getRGB(0, 0, 71, 150, null, 0, 71));
+    }
+
+    @Test
+    void enlargesUpTo16MillionPixels() {
+        var wide = Frame.of(1024, "wide");
+        assertTrue(Enlargement.fits(wide.height(), wide.width(), 4));
+        assertTrue(Enlargement.fits(2048, 2048, 2));
+        assertFalse(Enlargement.fits(2048, 2048, 4));
+    }
+
+    /** What happens to a tile must not happen to the picture, also if one tile covers all of it. */
+    @Test
+    void tilesAreCopies() {
+        var picture = new float[3 * 16 * 32];
+        Enlargement.cut(picture, 3, 16, 32, new Enlargement.Tile(0, 0, 16, 32))[5] = 1;
+        assertEquals(0, picture[5]);
+    }
+
+    /** Tiles of one size cover the picture and overlap; where they do, they make one even picture again. */
+    @Test
+    void tilesCoverThePicture() {
+        for (int[] size : new int[][] {{1024, 1024}, {2048, 2048}, {3072, 5376}, {496, 1344}}) {
+            var tiles = Enlargement.tiles(size[0], size[1]);
+            var seen = new int[size[0] / 8][size[1] / 8];
+            for (var tile : tiles) {
+                assertEquals(tiles.getFirst().rows(), tile.rows());
+                assertEquals(tiles.getFirst().cols(), tile.cols());
+                assertTrue(tile.rows() <= 1120 && tile.cols() <= 1120 && tile.top() % 16 == 0 && tile.left() % 16 == 0);
+                var points = tile.points();
+                for (int i = 0; i < points.rows() * points.cols(); i++) {
+                    seen[points.top() + i / points.cols()][points.left() + i % points.cols()]++;
+                }
+            }
+            for (int[] row : seen) {
+                assertTrue(java.util.Arrays.stream(row).allMatch(n -> n > 0));
+            }
+        }
     }
 
     @Test
@@ -100,6 +151,7 @@ class DarkroomTest {
         assertEquals(new Studio.Story("A fox (red)", 7, 512, 512, null, false, true), Studio.Story.of(new Print.Made("A fox (red)", 7, small, true)));
         assertEquals(new Studio.Story("Make it\nwinter", 7, 512, 512, "1-4.png", false, false), Studio.Story.of(new Print.Made("Make it\nwinter (a change of 1-4.png)", 7, small, false)));
         assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (a larger print of 1-4.png)", 7, small, false)).from());
+        assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (an enlargement of 1-4.png)", 7, small, false)).from());
     }
 
     @Test

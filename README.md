@@ -16,7 +16,7 @@ On Linux or Windows with an NVIDIA GPU of 8 GB, or on a Mac with an Apple chip; 
 [The video](media/java-tornado.mp4), with the waiting at 8 times the speed: four drafts in 23.7 s, a large print of the best in 16.6 s, and "Make it a stormy night with
 bright lightning in the sky" in 27.2 s, on an RTX 3070. [An older one](media/darkroom.mp4) has a library in a tree and an old fisherman, on the first version of the page.
 
-Four neural networks run in one Java process: three on the GPU, and one on the CPU. No Python, no cloud:
+Four neural networks make a picture in one Java process: three on the GPU, and one on the CPU. No Python, no cloud:
 
 - **[jitNN](https://github.com/beestream-ai/jitNN)** runs the three networks of FLUX.2 klein 4B: one reads your words, one paints, one develops the pixels.
 - **[TornadoVM](https://github.com/beehive-lab/TornadoVM)** compiles the Java kernels under it for the GPU, to CUDA or to Metal, and calls cuBLAS on NVIDIA.
@@ -35,6 +35,26 @@ draft as its guide, so the picture stays the one you chose and gains detail.
 ![Four drafts of a fox develop on one sheet; one is chosen and printed large, and a line is dragged between the draft and the print](media/drafts.gif)
 
 Four drafts of 512 x 512 took 23.7 to 24.0 s on an RTX 3070, a large print 16.3 to 16.9 s ([the video](media/drafts.mp4), painting at 4 times the speed).
+
+## Enlarge it
+
+Press "Enlarge" under a finished picture for one two or four times as wide and as high, up to 4096 x 4096. [Kandinsky ImageSR 2.0 Flash](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash),
+a network of 2 billion numbers from December 2026, does that in one look, without words. "Look closely" shows a large picture pixel by pixel around the pointer, with the line between before and after.
+
+![Six parts of pictures, enlarged plainly on the left and with the network on the right: a face, a painted shop sign, an ink drawing of a ship, an owl at night, the fur of a fox, and moss with leaves](media/enlarge.jpg)
+
+Left: enlarged plainly. Right: with the network. The finer detail is invented: it is likely, not true. Large letters stayed as they were here, with the painter's own
+mistakes. Tiny blurred marks, as on the backs of books, became sharp, but still no words.
+
+| On an RTX 3070 | First | Next |
+|---|---:|---:|
+| 512 to 1024 | 5.7 s | 4.1 to 4.3 s |
+| 1024 to 2048 | 13.1 s | 9.2 s |
+| 1024 to 4096 | 31.7 s | |
+
+With the PCIe link at generation 1. The native image took 7.5 s for its first one from 512 to 1024, and 5.2 to 5.4 s for the next.
+
+It needs an NVIDIA GPU, so the button is not there on a Mac. The first enlargement downloads 2.4 GB. An enlarged picture can be enlarged again up to 16 million pixels, but not changed.
 
 ## Wide and tall
 
@@ -197,6 +217,11 @@ A picture is a grid of patches of 16 x 16 pixels, with 128 numbers each. It star
 
 The three do not fit into 8 GB together, so they take turns.
 
+[`Enlargement`](src/main/java/darkroom/Enlargement.java) works on pixels instead: it enlarges the picture plainly, [`Scanner`](src/main/java/darkroom/Scanner.java) turns it into points of 8 x 8 pixels,
+[`Enlarger`](src/main/java/darkroom/Enlarger.java) sharpens them in one look with 47 layers, and `Developer` makes pixels again, in tiles that fade into each other. The colours are then taken from the plain
+enlargement, as the publishers do. Each place of the enlarger looks only at the 31 x 31 around it, on the GPU's tensor cores ([`Nearby`](src/main/java/darkroom/Nearby.java)), and all layers share
+four tables, so that 4096 x 4096 pixels fit into 5.4 GB.
+
 On a Mac there is no cuBLAS or cuDNN. There, [`Metal`](src/main/java/darkroom/Metal.java) has the matrix product, attention, the norm and the convolution, in Java too:
 TornadoVM turns the 8 x 8 matrices of `KernelContext` into those that Apple's GPUs multiply in one instruction.
 
@@ -236,6 +261,17 @@ MOSS-Image is compared with its publishers' own pipeline and the transformers li
 
 The steps start from the words of the reference. The difference is larger than for FLUX.2: BF16 rounds more here, in a network of 42 layers.
 
+The enlarger is compared with its publishers' own code in [`check/ref/enlarge.py`](check/ref/enlarge.py), from 256 x 384 to 512 x 768, with the same 8-bit weights:
+
+| On an RTX 3070 | Cosine | Relative error |
+|---|---:|---:|
+| Points, from the scanner | 0.999709 | 0.02411 |
+| Points, after the enlarger, from those of the reference | 1.000000 | 0.00026 |
+| Pixels, from the points of the reference | 1.000000 | 0.00040 |
+| The whole way, from picture to picture | 0.999974 | 0.00716 |
+
+The scanner is sensitive: a change of its picture by 0.0001 moves the reference's own points by 0.022.
+
 ## How fast?
 
 | 1024 x 1024 on an RTX 3070 | |
@@ -256,6 +292,10 @@ happens when nothing else is at work and the GPU has 4 GB free.
 
 Four drafts are developed together: the decoder's plan is built and its weights are copied only once for all of them, which takes 1.1 s instead of 2.1 s for the
 four, with the same pixels.
+
+An enlargement from 1024 to 2048 took 16.2 s in its first version, and takes 9.2 s now. The largest gain came from kernels that fill a table without an `if` for the last threads:
+TornadoVM took that `if` as a sign that the old contents matter, and copied the empty table to the GPU first. Fewer and larger tiles, norms that are part of the convolutions, and reading the enlarger from the disk
+while the scanner works did the rest. The PNG is compressed on all cores: 0.27 s instead of 1.15 s for 4096 x 4096.
 
 The networks stay in the memory of the host between pictures. Copying the painter's 2.6 GB to the GPU takes about 2 s of each picture on this computer, whose
 PCIe link was found to run at generation 1 instead of 4 in all the measurements above. On a day when it ran at generation 4, a second picture took 10.6 s and four drafts 10.3 s.
@@ -289,6 +329,7 @@ With jitNN's own Metal kernels, a step of the painter took 39 s and developing 1
 | Reader of MOSS-Image: Qwen3.5 9B | once for new words, in place of the other reader, if MOSS-Image paints | the same for MOSS-Image, a row for each word | CPU, jinfer |
 | Painter: FLUX.2 klein 4B, 25 layers, or MOSS-Image, 42 layers | after the reader, four times for each picture | says where the clean picture lies, from the noise and the words | GPU, jitNN |
 | Developer: decoder of FLUX.2 | last, once for each picture | turns the patches into pixels, for both painters | GPU, jitNN |
+| Enlarger: encoder and decoder of FLUX.1, Kandinsky ImageSR 2B between them | when you press "Enlarge" | makes a finished picture two or four times larger | GPU, jitNN |
 
 What is not a network is plain Java on the CPU: the tokenizer, the noise, each step along the way that the painter says, the red preview, and the PNG. jitNN runs
 its networks on the GPU with TornadoVM, which turns Java into GPU code; NVIDIA's cuBLAS and cuDNN do large products and convolutions, and on a Mac, kernels in Java do.
@@ -307,7 +348,7 @@ The other features use the same networks:
 
 - The pictures are made up. Each PNG says inside that it is AI-generated, with its prompt and seed.
 - Do not use it to deceive people, or for pictures of real people without their consent. A short word list refuses sexual prompts; it is not a safety system.
-- This project is not connected to Black Forest Labs, who made FLUX.2, nor to OpenMOSS, who made MOSS-Image.
+- This project is not connected to Black Forest Labs, who made FLUX.2, to OpenMOSS, who made MOSS-Image, nor to Kandinsky Lab, who made the enlarger.
 
 Licensed under the [Apache License 2.0](LICENSE). The networks have licences of their own, see [NOTICE](NOTICE).
 

@@ -9,6 +9,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
@@ -25,7 +26,9 @@ final class Weights {
 
     private final GgufFile file;
     private final DType products;
-    private final Map<String, Tensor> read = new HashMap<>();
+    private Thread ahead;
+    private volatile boolean released;
+    private final Map<String, Tensor> read = new ConcurrentHashMap<>();
 
     /**
      * @param products the type of the numbers in {@link #linear}: BF16 runs on the tensor cores and adds up in FP32, FP32 is exact but takes three times longer
@@ -40,6 +43,11 @@ final class Weights {
         for (String name : UNPACKED ? names : java.util.List.<String>of()) {
             read.put(name, Tensor.persistent(Tensor.wrap(Gguf.dequantize(file.tensor(name, true)).toFloatArray(), dims(name))));
         }
+    }
+
+    /** Reads the whole file, on another thread: there is time for that while the GPU works on something else. */
+    void readAhead() {
+        ahead = Thread.ofPlatform().daemon().name("weights").start(() -> file.tensorInfos().keySet().stream().takeWhile(_ -> !released).forEach(this::get));
     }
 
     Tensor get(String name) {
@@ -123,7 +131,9 @@ final class Weights {
             if (products == DType.F32) {
                 return Gguf.linear(x, get(name), null);
             }
-            Tensor weight = Gguf.dequantize(get(name)).to(products);
+            Tensor packed = get(name);
+            Tensor unpacked = products == DType.BF16 && JitnnRuntime.onCuda() ? Kernels.unpacked(packed) : null;
+            Tensor weight = unpacked == null ? Gguf.dequantize(packed).to(products) : unpacked;
             int[] shape = x.shape().dims();
             int last = shape.length - 1;
             // as a plain table: with a batch in front, even of one, jitNN does not take cuBLAS for these types
@@ -136,6 +146,14 @@ final class Weights {
 
     /** Gives the memory back, here and on the GPU. */
     void release() {
+        released = true;
+        if (ahead != null) {
+            try {
+                ahead.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         read.values().forEach(Tensor::release);
         read.clear();
     }

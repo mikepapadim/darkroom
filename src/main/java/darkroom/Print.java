@@ -1,13 +1,14 @@
 package darkroom;
 
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Random;
+import java.util.stream.IntStream;
 
-import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
-import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.metadata.IIOMetadataNode;
 
 import ai.beestream.jitnn.JitnnRuntime;
@@ -68,7 +69,7 @@ final class Print {
         long start = System.nanoTime();
         float[] rgb = new Developer(Files.DEVELOPER.path()).develop(x, side, side);
         lap("develop", start);
-        write(image(rgb, new Frame(side, side)), Path.of(file), "", 0, false);
+        write(image(rgb, new Frame(side, side)), Path.of(file), "", 0, FLUX);
     }
 
     private static long lap(String what, long start) {
@@ -78,12 +79,10 @@ final class Print {
     }
 
     static BufferedImage image(float[] rgb, Frame frame) {
-        int width = frame.width();
-        var picture = new BufferedImage(width, frame.height(), BufferedImage.TYPE_INT_RGB);
-        int all = width * frame.height();
-        for (int i = 0; i < all; i++) {
-            picture.setRGB(i % width, i / width, colour(rgb[i], rgb[all + i], rgb[2 * all + i]));
-        }
+        var picture = new BufferedImage(frame.width(), frame.height(), BufferedImage.TYPE_INT_RGB);
+        int all = frame.width() * frame.height();
+        int[] pixels = ((DataBufferInt) picture.getRaster().getDataBuffer()).getData();
+        IntStream.range(0, all).parallel().forEach(i -> pixels[i] = colour(rgb[i], rgb[all + i], rgb[2 * all + i]));
         return picture;
     }
 
@@ -144,7 +143,7 @@ final class Print {
                 switch (text.getAttribute("keyword")) {
                     case "Description" -> words = text.getAttribute("text");
                     case "Seed" -> seed = Long.parseLong(text.getAttribute("text"));
-                    case "Source" -> moss = text.getAttribute("text").contains("MOSS");
+                    case "Source" -> moss = text.getAttribute("text").contains(MOSS);
                     default -> {
                     }
                 }
@@ -155,30 +154,21 @@ final class Print {
         }
     }
 
-    /** A PNG that says in itself that a computer made it, with which network, and from which words. */
-    static void write(BufferedImage image, Path file, String prompt, long seed, boolean moss) throws IOException {
-        var writer = ImageIO.getImageWritersByFormatName("png").next();
-        var data = writer.getDefaultImageMetadata(ImageTypeSpecifier.createFromRenderedImage(image), null);
-        var root = new IIOMetadataNode("javax_imageio_png_1.0");
-        var texts = new IIOMetadataNode("iTXt");
-        for (String[] pair : new String[][] {{"Software", "Darkroom"}, {"Source", "AI-generated image, " + (moss ? "MOSS-Image" : "FLUX.2 klein 4B")}, {"Description", prompt}, {"Seed", String.valueOf(seed)}, {"XML:com.adobe.xmp", MADE_BY_AI}}) {
-            var text = new IIOMetadataNode("iTXtEntry");
-            text.setAttribute("keyword", pair[0]);
-            text.setAttribute("compressionFlag", "FALSE");
-            text.setAttribute("compressionMethod", "0");
-            boolean xmp = pair[1] == MADE_BY_AI;
-            text.setAttribute("languageTag", xmp ? "" : "en");
-            text.setAttribute("translatedKeyword", xmp ? "" : pair[0]);
-            text.setAttribute("text", pair[1]);
-            texts.appendChild(text);
-        }
-        root.appendChild(texts);
-        data.mergeTree("javax_imageio_png_1.0", root);
-        try (var out = ImageIO.createImageOutputStream(file.toFile())) {
-            writer.setOutput(out);
-            writer.write(new IIOImage(image, null, data));
-        } finally {
-            writer.dispose();
-        }
+    static final String FLUX = "FLUX.2 klein 4B";
+    static final String MOSS = "MOSS-Image";
+
+    /**
+     * A PNG that says in itself that a computer made it, with which networks, and from which words.
+     *
+     * @param networks {@link #FLUX} or {@link #MOSS}, and what else had a part in it
+     */
+    static void write(BufferedImage image, Path file, String prompt, long seed, String networks) throws IOException {
+        var texts = new LinkedHashMap<String, String>();
+        texts.put("Software", "Darkroom");
+        texts.put("Source", "AI-generated image, " + networks);
+        texts.put("Description", prompt);
+        texts.put("Seed", String.valueOf(seed));
+        texts.put("XML:com.adobe.xmp", MADE_BY_AI);
+        Png.write(image, texts, file);
     }
 }

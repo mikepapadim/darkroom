@@ -7,7 +7,7 @@ import java.nio.file.Path;
 
 import ai.beestream.jitnn.Tensor;
 
-/** Compares each network with the numbers that check/ref/ref.py wrote. Arguments: text, look, change, wide, paint, develop. */
+/** Compares each network with the numbers that check/ref/ref.py wrote. Arguments: text, look, change, wide, paint, develop, enlarge. */
 final class Check {
 
     private static final Path FOLDER = Path.of(System.getProperty("check", "check"));
@@ -99,6 +99,73 @@ final class Check {
                     float[] mine = new Developer(Files.DEVELOPER.path()).develop(numbers("clean.bin"), SIDE, SIDE);
                     compare("pixels", mine, numbers("pixels.bin"), 0, mine.length);
                 }
+                case "enlarge" -> { // from 256 x 384 to 512 x 768, against check/ref/enlarge.py
+                    int rows = 512, cols = 768;
+                    float[] large = numbers("enlarge/large.bin");
+                    for (int i = 0; i < large.length; i++) {
+                        large[i] = 2 * large[i] - 1;
+                    }
+                    long began = System.nanoTime();
+                    float[] points = new Scanner(Files.SCANNER.path()).scan(new float[][] {large}, rows, cols)[0];
+                    float[] scaled = points.clone();
+                    for (int i = 0; i < points.length; i++) {
+                        scaled[i] *= .3611f;
+                    }
+                    System.out.printf("scanned, %.1f s%n", (System.nanoTime() - began) / 1e9);
+                    compare("points", scaled, numbers("enlarge/points.bin"), 0, points.length);
+                    var enlarger = new Enlarger(Files.ENLARGER.path());
+                    float[] sharp = null;
+                    for (int i = 0; i < 2; i++) {
+                        began = System.nanoTime();
+                        sharp = enlarger.sharpen(numbers("enlarge/points.bin"), rows / 8, cols / 8, Enlarger.strength(2));
+                        System.out.printf("sharpened, %.1f s%n", (System.nanoTime() - began) / 1e9);
+                    }
+                    compare("clean picture", sharp, numbers("enlarge/clean.bin"), 0, sharp.length);
+                    enlarger.release();
+                    ai.beestream.jitnn.JitnnRuntime.reset();
+                    float[] clean = numbers("enlarge/clean.bin");
+                    for (int i = 0; i < clean.length; i++) {
+                        clean[i] /= .3611f;
+                    }
+                    var pixels = new float[1][];
+                    new Developer(Files.SCANNER.path()).developPoints(new float[][] {clean}, rows / 8, cols / 8, (_, developed) -> pixels[0] = developed);
+                    for (int i = 0; i < pixels[0].length; i++) {
+                        pixels[0][i] = (Math.clamp(pixels[0][i], -1f, 1f) + 1) / 2;
+                    }
+                    compare("pixels", pixels[0], numbers("enlarge/pixels.bin"), 0, pixels[0].length);
+                    float[] small = Enlargement.colours(javax.imageio.ImageIO.read(NUMBERS.resolve("enlarge/small.png").toFile()));
+                    float[] plain = Enlargement.plain(small, rows / 2, cols / 2, 2);
+                    compare("plain", plain, numbers("enlarge/large.bin"), 0, plain.length);
+                    float[] end = numbers("enlarge/pixels.bin");
+                    Enlargement.colour(end, plain, rows, cols);
+                    compare("colours", end, numbers("enlarge/end.bin"), 0, end.length);
+                    float[] whole = Enlargement.colours(new Enlargement(Files.ENLARGER.path(), Files.SCANNER.path())
+                            .enlarge(javax.imageio.ImageIO.read(NUMBERS.resolve("enlarge/small.png").toFile()), 2, (_, _) -> {
+                            }));
+                    compare("the whole way", whole, numbers("enlarge/end.bin"), 0, whole.length);
+                }
+                case "enlarge-picture" -> { // a whole picture, as the app would make it: -Din, -Dtimes, -Dout, -Druns; with -Djitnn.profile=true, also the time of each operation
+                    var image = javax.imageio.ImageIO.read(new java.io.File(System.getProperty("in")));
+                    int times = Integer.getInteger("times", 2);
+                    java.awt.image.BufferedImage large = null;
+                    for (int run = 0; run < Integer.getInteger("runs", 1); run++) {
+                        long[] began = {System.nanoTime()};
+                        String[] last = {""};
+                        large = new Enlargement(Files.ENLARGER.path(), Files.SCANNER.path())
+                                .enlarge(image, times, (what, share) -> {
+                                    if (!what.equals(last[0])) {
+                                        System.out.printf("%.1f s: %s, %d MB between the layers before%n", (System.nanoTime() - began[0]) / 1e9, what, ai.beestream.jitnn.JitnnRuntime.lastIntermediateBytes() >> 20);
+                                        ai.beestream.jitnn.JitnnRuntime.kernelBreakdown().entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1])).limit(12)
+                                                .forEach(e -> System.out.printf("%9.1f ms %5d x %s%n", e.getValue()[1] / 1e6, e.getValue()[0], e.getKey()));
+                                        last[0] = what;
+                                    }
+                                });
+                        System.out.printf("%.1f s in all%n", (System.nanoTime() - began[0]) / 1e9);
+                    }
+                    long writing = System.nanoTime();
+                    Print.write(large, Path.of(System.getProperty("out")), "", 0, Print.FLUX);
+                    System.out.printf("%.2f s to write it%n", (System.nanoTime() - writing) / 1e9);
+                }
                 case "moss-text" -> {
                     var reader = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf"));
                     String prompt = "A red fox standing in heavy rain on a mossy forest path at dusk";
@@ -177,6 +244,8 @@ final class Check {
         }
         System.exit(0);
     }
+
+    /** [3, rows, cols] from 0 to 1. */
 
     private static Painter painter() throws IOException {
         return new Painter(Files.PAINTER.path());

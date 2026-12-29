@@ -10,12 +10,16 @@ import ai.beestream.jitnn.Shape;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.engine.Emitter;
 import ai.beestream.jitnn.engine.Node;
+import ai.beestream.jitnn.kernels.GgufKernels;
+import ai.beestream.jitnn.kernels.LowPrecision;
 import ai.beestream.jitnn.natives.Libs;
 import uk.ac.manchester.tornado.api.KernelContext;
 import uk.ac.manchester.tornado.api.math.TornadoMath;
 import uk.ac.manchester.tornado.api.types.HalfFloat;
+import uk.ac.manchester.tornado.api.types.arrays.ByteArray;
 import uk.ac.manchester.tornado.api.types.arrays.FloatArray;
 import uk.ac.manchester.tornado.api.types.arrays.HalfFloatArray;
+import uk.ac.manchester.tornado.api.types.arrays.ShortArray;
 
 /** GPU kernels for pictures in 16 bits, [1, channels, rows, cols]. They run inside jitNN's plan, between its convolutions. */
 final class Kernels {
@@ -29,69 +33,184 @@ final class Kernels {
     private Kernels() {
     }
 
-    /** Group norm over the whole picture, then SiLU. Inputs: x, the weight and the bias of the norm. */
-    private static final CustomOp NORM_SILU = CustomOp.builder("darkroomNormSilu").inputs(DType.F16, DType.F32, DType.F32).output((in, a) -> in[0].shape(), DType.F16).launch((e, n) -> {
+    /** Group norm over the whole picture. Inputs: x, the weight and the bias of the norm. */
+    private static final CustomOp NORM = CustomOp.builder("darkroomNorm").inputs(DType.F16, DType.F32, DType.F32).output((in, a) -> in[0].shape(), DType.F16).launch((e, n) -> {
         int channels = n.in(0).dim(1);
         int plane = n.in(0).dim(2) * n.in(0).dim(3);
-        int cols = n.in(0).dim(3);
-        int lines = channels * n.in(0).dim(2);
         int total = channels * plane;
         HalfFloatArray x = e.f16(n.in(0));
         FloatArray weight = e.f32(n.in(1));
         FloatArray bias = e.f32(n.in(2));
         HalfFloatArray y = e.f16(n.out(0));
-        FloatArray ofLines = e.scratch(2 * lines);
-        FloatArray ofGroups = e.scratch(2 * GROUPS);
-        e.task(Emitter.grid1D(lines), (g, id) -> g.task(id, Kernels::lineStatistics, e.context(), x, ofLines, lines, cols));
-        e.task(Emitter.grid1D(GROUPS), (g, id) -> g.task(id, Kernels::groupStatistics, e.context(), ofLines, ofGroups, GROUPS, lines / GROUPS));
-        e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::normSilu, e.context(), x, ofGroups, weight, bias, y, total, plane, channels / GROUPS));
+        FloatArray groups = statistics(e, n.in(0));
+        e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::norm, e.context(), x, groups, weight, bias, y, total, plane, channels / GROUPS));
     }).build();
 
-    private static final CustomOp TWICE = CustomOp.builder("darkroomTwice").inputs(DType.F16)
-            .output((in, a) -> Shape.of(1, in[0].dim(1), 2 * in[0].dim(2), 2 * in[0].dim(3)), DType.F16).launch((e, n) -> {
-                int rows = n.in(0).dim(2);
-                int cols = n.in(0).dim(3);
-                int total = n.out(0).numel();
-                HalfFloatArray x = e.f16(n.in(0));
-                HalfFloatArray y = e.f16(n.out(0));
-                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::twice, e.context(), x, y, total, rows, cols));
-            }).build();
+    /** Mean, and one over the spread, of each group of channels. */
+    private static FloatArray statistics(Emitter e, Tensor picture) {
+        int cols = picture.dim(3);
+        int lines = picture.dim(1) * picture.dim(2);
+        HalfFloatArray x = e.f16(picture);
+        FloatArray ofLines = e.scratch(2 * lines);
+        FloatArray ofGroups = e.scratch(2 * GROUPS);
+        e.task(Emitter.blocks1D(lines, 128), (g, id) -> g.task(id, Kernels::lineStatistics, e.context(), x, ofLines, lines, cols));
+        e.task(Emitter.grid1D(GROUPS), (g, id) -> g.task(id, Kernels::groupStatistics, e.context(), ofLines, ofGroups, GROUPS, lines / GROUPS));
+        return ofGroups;
+    }
+
+    /** Inputs: x, the weight and the bias. */
+    private static final CustomOp CONVOLUTION = CustomOp.builder("darkroomConvolution").inputs(DType.F16, DType.F16, DType.F32)
+            .output((in, a) -> convolved(in), DType.F16).launch((e, n) -> convolve(e, n, false, false)).build();
+
+    /** Group norm and SiLU before the convolution. Inputs: also the weight and the bias of the norm. */
+    private static final CustomOp NORM_CONVOLUTION = CustomOp.builder("darkroomNormConvolution").inputs(DType.F16, DType.F16, DType.F32, DType.F32, DType.F32)
+            .output((in, a) -> convolved(in), DType.F16).launch((e, n) -> convolve(e, n, true, false)).build();
+
+    /** The same, and what comes out is added to the last input. */
+    private static final CustomOp NORM_CONVOLUTION_SUM = CustomOp.builder("darkroomNormConvolutionSum").inputs(DType.F16, DType.F16, DType.F32, DType.F32, DType.F32, DType.F16)
+            .output((in, a) -> convolved(in), DType.F16).launch((e, n) -> convolve(e, n, true, true)).build();
+
+    /** Every point becomes 2 x 2 points before the convolution. */
+    private static final CustomOp TWICE_CONVOLUTION = CustomOp.builder("darkroomTwiceConvolution").inputs(DType.F16, DType.F16, DType.F32)
+            .output((in, a) -> Shape.of(1, in[1].dim(0), 2 * in[0].dim(2), 2 * in[0].dim(3)), DType.F16).launch((e, n) -> convolve(e, n, false, false)).build();
+
+    private static Shape convolved(Tensor[] in) {
+        return Shape.of(1, in[1].dim(0), in[0].dim(2), in[0].dim(3));
+    }
 
     /**
      * A convolution over a few rows at a time, so that cuDNN's working memory stays small. Every strip has the same height, and one more row on
-     * each side for a 3 x 3 convolution. Inputs: x, the weight and the bias.
+     * each side for a 3 x 3 convolution. What comes before and after it is done while a strip is copied, so that it needs no table of its own.
      */
-    private static final CustomOp CONVOLUTION = CustomOp.builder("darkroomConvolution").inputs(DType.F16, DType.F16, DType.F32)
-            .output((in, a) -> Shape.of(1, in[1].dim(0), in[0].dim(2), in[0].dim(3)), DType.F16).launch((e, n) -> {
+    private static void convolve(Emitter e, Node n, boolean norm, boolean sum) {
+        int in = n.in(0).dim(1);
+        int out = n.out(0).dim(1);
+        int rows = n.out(0).dim(2);
+        int cols = n.out(0).dim(3);
+        boolean twice = rows > n.in(0).dim(2);
+        int size = n.in(1).dim(2);
+        int halo = size / 2;
+        int window = Math.min(rows, Math.max(8, NUMBERS_AT_ONCE / ((in + out) * cols)));
+        HalfFloatArray x = e.f16(n.in(0));
+        HalfFloatArray weight = e.f16(n.in(1));
+        FloatArray bias = e.f32(n.in(2));
+        HalfFloatArray y = e.f16(n.out(0));
+        FloatArray groups = norm ? statistics(e, n.in(0)) : null;
+        FloatArray normWeight = norm ? e.f32(n.in(3)) : null;
+        FloatArray normBias = norm ? e.f32(n.in(4)) : null;
+        HalfFloatArray same = sum ? e.f16(n.in(5)) : null;
+        int numbersIn = in * window * cols;
+        int numbersOut = out * window * cols;
+        HalfFloatArray stripIn = e.sharedScratchF16("darkroomStripIn", numbersIn);
+        HalfFloatArray stripOut = e.sharedScratchF16("darkroomStripOut", numbersOut);
+        for (int done = 0; done < rows;) {
+            int top = Math.clamp(done - halo, 0, rows - window);
+            int end = top + window == rows ? rows : top + window - halo;
+            int from = done;
+            if (norm) {
+                e.task(Emitter.grid1D(numbersIn),
+                        (g, id) -> g.task(id, Kernels::cutNormed, e.context(), x, groups, normWeight, normBias, stripIn, numbersIn, window * cols, rows * cols, top * cols, in / GROUPS));
+            } else if (twice) {
+                e.task(Emitter.grid1D(numbersIn), (g, id) -> g.task(id, Kernels::cutTwice, e.context(), x, stripIn, numbersIn, window, rows / 2, cols / 2, top));
+            } else {
+                e.task(Emitter.grid1D(numbersIn), (g, id) -> g.task(id, Kernels::cut, e.context(), x, stripIn, numbersIn, window * cols, rows * cols, top * cols));
+            }
+            if (!Libs.conv2dHalf(e, stripIn, weight, stripOut, null, 1, in, window, cols, out, window, cols, size, 1, halo, 0)) {
+                throw new IllegalStateException("no 16-bit convolution: cuDNN 9 is missing");
+            }
+            int points = (end - from) * cols;
+            int numbers = out * points;
+            if (sum) {
+                e.task(Emitter.grid1D(numbers),
+                        (g, id) -> g.task(id, Kernels::pasteSum, e.context(), stripOut, bias, same, y, numbers, points, window * cols, (from - top) * cols, rows * cols, from * cols));
+            } else {
+                e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Kernels::paste, e.context(), stripOut, bias, y, numbers, points, window * cols, (from - top) * cols, rows * cols, from * cols));
+            }
+            done = end;
+        }
+    }
+
+    /** The numbers of a packed weight as BF16, without a table of 32 bits between. There is one operation for each packing. */
+    private static final Map<DType, CustomOp> UNPACKED = Map.of(DType.Q4_K, unpacked(DType.Q4_K), DType.Q8_0, unpacked(DType.Q8_0));
+
+    private static CustomOp unpacked(DType packing) {
+        return CustomOp.builder("darkroomUnpacked" + packing).inputs(packing).output((in, a) -> in[0].shape(), DType.BF16).launch((e, n) -> {
+            int total = n.out(0).numel();
+            ByteArray packed = e.blocks(n.in(0));
+            ShortArray y = e.bf16(n.out(0));
+            if (packing == DType.Q8_0) {
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ8, e.context(), packed, y, total));
+            } else {
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ4, e.context(), packed, y, total));
+            }
+        }).build();
+    }
+
+    /**
+     * A 3 x 3 convolution at every second row and column, over a few rows at a time. Beyond the last row and column there are zeros. Inputs: x, the
+     * weight and the bias.
+     */
+    private static final CustomOp HALVED = CustomOp.builder("darkroomHalved").inputs(DType.F16, DType.F16, DType.F32)
+            .output((in, a) -> Shape.of(1, in[1].dim(0), in[0].dim(2) / 2, in[0].dim(3) / 2), DType.F16).launch((e, n) -> {
                 int in = n.in(0).dim(1);
                 int out = n.out(0).dim(1);
                 int rows = n.in(0).dim(2);
                 int cols = n.in(0).dim(3);
-                int size = n.in(1).dim(2);
-                int halo = size / 2;
-                int window = Math.min(rows, Math.max(8, NUMBERS_AT_ONCE / ((in + out) * cols)));
+                int rowsOut = n.out(0).dim(2);
+                int colsOut = n.out(0).dim(3);
+                int window = Math.min(rowsOut, Math.max(8, NUMBERS_AT_ONCE / ((4 * in + out) * colsOut)));
                 HalfFloatArray x = e.f16(n.in(0));
                 HalfFloatArray weight = e.f16(n.in(1));
                 FloatArray bias = e.f32(n.in(2));
                 HalfFloatArray y = e.f16(n.out(0));
-                int numbersIn = in * window * cols;
-                int numbersOut = out * window * cols;
+                int numbersIn = in * (2 * window + 1) * (cols + 1);
                 HalfFloatArray stripIn = e.sharedScratchF16("darkroomStripIn", numbersIn);
-                HalfFloatArray stripOut = e.sharedScratchF16("darkroomStripOut", numbersOut);
-                for (int done = 0; done < rows;) {
-                    int top = Math.clamp(done - halo, 0, rows - window);
-                    int end = top + window == rows ? rows : top + window - halo;
+                HalfFloatArray stripOut = e.sharedScratchF16("darkroomStripOut", out * window * colsOut);
+                for (int done = 0; done < rowsOut; done += window) {
+                    int top = Math.min(done, rowsOut - window);
                     int from = done;
-                    e.task(Emitter.grid1D(numbersIn), (g, id) -> g.task(id, Kernels::cut, e.context(), x, stripIn, numbersIn, window * cols, rows * cols, top * cols));
-                    if (!Libs.conv2dHalf(e, stripIn, weight, stripOut, null, 1, in, window, cols, out, window, cols, size, 1, halo, 0)) {
+                    int points = (top + window - from) * colsOut;
+                    int numbers = out * points;
+                    e.task(Emitter.grid1D(numbersIn), (g, id) -> g.task(id, Kernels::cutWithZeros, e.context(), x, stripIn, numbersIn, 2 * window + 1, rows, cols, 2 * top));
+                    if (!Libs.conv2dHalf(e, stripIn, weight, stripOut, null, 1, in, 2 * window + 1, cols + 1, out, window, colsOut, 3, 2, 0, 0)) {
                         throw new IllegalStateException("no 16-bit convolution: cuDNN 9 is missing");
                     }
-                    int points = (end - from) * cols;
-                    int numbers = out * points;
-                    e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Kernels::paste, e.context(), stripOut, bias, y, numbers, points, window * cols, (from - top) * cols, rows * cols, from * cols));
-                    done = end;
+                    e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Kernels::paste, e.context(), stripOut, bias, y, numbers, points, window * colsOut, (from - top) * colsOut, rowsOut * colsOut,
+                            from * colsOut));
                 }
             }).build();
+
+    /** How many points look at the others at a time: the scores of all would take 700 MB for a picture of 1024 x 1024. */
+    private static final int LOOKING = 2048;
+    /** Shares of so many points are too small for 16 bits as they are. */
+    private static final float SHARES = 1024;
+
+    /** Every point of a picture looks at every other. Inputs: questions, keys and values. */
+    private static final CustomOp LOOK = CustomOp.builder("darkroomLook").inputs(DType.F16, DType.F16, DType.F16).output((in, a) -> in[0].shape(), DType.F16).launch((e, n) -> {
+        int channels = n.in(0).dim(1);
+        int points = n.in(0).dim(2) * n.in(0).dim(3);
+        int most = Math.min(LOOKING, points);
+        float scale = (float) (1 / Math.sqrt(channels));
+        HalfFloatArray q = e.f16(n.in(0));
+        HalfFloatArray k = e.f16(n.in(1));
+        HalfFloatArray v = e.f16(n.in(2));
+        HalfFloatArray y = e.f16(n.out(0));
+        HalfFloatArray some = e.scratchF16(channels * most);
+        FloatArray scores = e.scratch(most * points); // too large for 16 bits in FLUX.1
+        HalfFloatArray shares = e.scratchF16(most * points);
+        for (int done = 0; done < points; done += most) {
+            int from = done;
+            int count = Math.min(most, points - from);
+            int numbers = channels * count;
+            e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Kernels::cut, e.context(), q, some, numbers, count, points, from));
+            boolean works = Libs.gemmF16(e, some, k, scores, null, count, points, channels, 1, 0, 0);
+            e.task(Emitter.blocks1D(count, 128), (g, id) -> g.task(id, Kernels::shares, e.context(), scores, shares, count, points, scale, SHARES));
+            if (!works || !Libs.gemmHalfOut(e, shares, v, some, null, count, channels, points, 0, 1, 0)) {
+                throw new IllegalStateException("no 16-bit product: cuBLAS is missing");
+            }
+            e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Kernels::pasteTurned, e.context(), some, y, numbers, channels, points, from, 1 / SHARES));
+        }
+    }).build();
 
     /**
      * Questions or keys for attention, straight out of a wide table: normalised, turned by the place of each word, and in 16 bits. One kernel instead
@@ -219,13 +338,41 @@ final class Kernels {
         return CONVOLUTION.apply(x, weight, bias);
     }
 
-    static Tensor normSilu(Tensor x, Tensor weight, Tensor bias) {
-        return NORM_SILU.apply(x, weight, bias);
+    static Tensor norm(Tensor x, Tensor weight, Tensor bias) {
+        return NORM.apply(x, weight, bias);
     }
 
-    /** Every point becomes 2 x 2 points. */
-    static Tensor twice(Tensor x) {
-        return TWICE.apply(x);
+    /** Group norm, SiLU, the convolution, and the sum with another picture if there is one. */
+    static Tensor normConvolution(Tensor x, Tensor normWeight, Tensor normBias, Tensor weight, Tensor bias, Tensor same) {
+        return same == null ? NORM_CONVOLUTION.apply(x, weight, bias, normWeight, normBias) : NORM_CONVOLUTION_SUM.apply(x, weight, bias, normWeight, normBias, same);
+    }
+
+    /** Null if this packing has no kernel here. */
+    static Tensor unpacked(Tensor weight) {
+        CustomOp op = UNPACKED.get(weight.dtype());
+        return op == null ? null : op.apply(weight);
+    }
+
+    /** Every point looks at every other, with one head. */
+    static Tensor look(Tensor q, Tensor k, Tensor v) {
+        return LOOK.apply(q, k, v);
+    }
+
+    static Tensor halved(Tensor x, Tensor weight, Tensor bias) {
+        return HALVED.apply(x, weight, bias);
+    }
+
+    /** Every point becomes 2 x 2 points, then the convolution. */
+    static Tensor twiceConvolution(Tensor x, Tensor weight, Tensor bias) {
+        return TWICE_CONVOLUTION.apply(x, weight, bias);
+    }
+
+    /**
+     * The number that this thread makes. There are a few threads more than numbers: these make the last one again. An "if" instead would leave
+     * TornadoVM in doubt whether the kernel fills its table, and it would copy the empty table to the GPU first.
+     */
+    static int one(KernelContext kc, int numbers) {
+        return TornadoMath.min(kc.globalIdx, numbers - 1);
     }
 
     /** 64 threads share one head of one word, a pair of neighbours each, so that they read the table side by side. */
@@ -256,64 +403,71 @@ final class Kernels {
     }
 
     static void columns(KernelContext kc, FloatArray wide, HalfFloatArray y, int total, int width, int cols, int column, int to) {
-        int i = kc.globalIdx;
-        if (i < total) {
-            y.set(to + i, new HalfFloat(wide.get(i / width * cols + column + i % width)));
-        }
+        int i = one(kc, total);
+        y.set(to + i, new HalfFloat(wide.get(i / width * cols + column + i % width)));
     }
 
     static void joined(KernelContext kc, HalfFloatArray x, HalfFloatArray y, int total, int first) {
-        int i = kc.globalIdx;
-        if (i < total) {
-            y.set(first + i, x.get(i));
-        }
+        int i = one(kc, total);
+        y.set(first + i, x.get(i));
     }
 
     static void besidePart(KernelContext kc, HalfFloatArray seen, HalfFloatArray gated, FloatArray y, int total, int width, int seenCols, int first) {
-        int i = kc.globalIdx;
-        if (i < total) {
-            int row = i / width;
-            int col = i % width;
-            if (col < seenCols) {
-                y.set(i, seen.get((first + row) * seenCols + col).getFloat32());
-            } else {
-                y.set(i, gated.get(row * (width - seenCols) + col - seenCols).getFloat32());
-            }
+        int i = one(kc, total);
+        int row = i / width;
+        int col = i % width;
+        if (col < seenCols) {
+            y.set(i, seen.get((first + row) * seenCols + col).getFloat32());
+        } else {
+            y.set(i, gated.get(row * (width - seenCols) + col - seenCols).getFloat32());
         }
     }
 
     /** A row of the wide table has questions, keys and values, then the numbers that are gated and those that gate them. */
     static void beside(KernelContext kc, HalfFloatArray seen, FloatArray wide, FloatArray y, int total, int width, int seenCols, int cols) {
-        int i = kc.globalIdx;
-        if (i < total) {
-            int word = i / width;
-            int col = i % width;
-            if (col < seenCols) {
-                y.set(i, seen.get(word * seenCols + col).getFloat32());
-            } else {
-                int at = word * cols + 3 * seenCols + col - seenCols;
-                float v = wide.get(at);
-                y.set(i, v / (1.0f + TornadoMath.exp(-v)) * wide.get(at + width - seenCols));
-            }
+        int i = one(kc, total);
+        int word = i / width;
+        int col = i % width;
+        if (col < seenCols) {
+            y.set(i, seen.get(word * seenCols + col).getFloat32());
+        } else {
+            int at = word * cols + 3 * seenCols + col - seenCols;
+            float v = wide.get(at);
+            y.set(i, v / (1.0f + TornadoMath.exp(-v)) * wide.get(at + width - seenCols));
         }
     }
 
-    /** Mean and variance of each line of each channel. */
+    /**
+     * Mean and variance of each line of each channel. 128 threads read neighbouring numbers of one line. They add up how far each is from the first, which
+     * stays exact in 32 bits.
+     */
     static void lineStatistics(KernelContext kc, HalfFloatArray x, FloatArray out, int lines, int cols) {
-        int line = kc.globalIdx;
+        float[] sums = kc.allocateFloatLocalArray(256);
+        int line = kc.groupIdx;
+        int thread = kc.localIdx;
         if (line < lines) {
+            float first = x.get(line * cols).getFloat32();
             float sum = 0;
-            for (int i = 0; i < cols; i++) {
-                sum += x.get(line * cols + i).getFloat32();
-            }
-            float mean = sum / cols;
             float squares = 0;
-            for (int i = 0; i < cols; i++) {
-                float d = x.get(line * cols + i).getFloat32() - mean;
+            for (int i = thread; i < cols; i += 128) {
+                float d = x.get(line * cols + i).getFloat32() - first;
+                sum += d;
                 squares += d * d;
             }
-            out.set(2 * line, mean);
-            out.set(2 * line + 1, squares / cols);
+            sums[thread] = sum;
+            sums[128 + thread] = squares;
+            kc.localBarrier();
+            if (thread == 0) {
+                sum = 0;
+                squares = 0;
+                for (int i = 0; i < 128; i++) {
+                    sum += sums[i];
+                    squares += sums[128 + i];
+                }
+                float mean = sum / cols;
+                out.set(2 * line, first + mean);
+                out.set(2 * line + 1, squares / cols - mean * mean);
+            }
         }
     }
 
@@ -336,41 +490,117 @@ final class Kernels {
         }
     }
 
-    static void normSilu(KernelContext kc, HalfFloatArray x, FloatArray groups, FloatArray weight, FloatArray bias, HalfFloatArray y, int total, int plane, int channelsInGroup) {
-        int i = kc.globalIdx;
-        if (i < total) {
-            int channel = i / plane;
-            int group = channel / channelsInGroup;
-            float v = (x.get(i).getFloat32() - groups.get(2 * group)) * groups.get(2 * group + 1) * weight.get(channel) + bias.get(channel);
-            y.set(i, new HalfFloat(v / (1.0f + TornadoMath.exp(-v))));
+    static void norm(KernelContext kc, HalfFloatArray x, FloatArray groups, FloatArray weight, FloatArray bias, HalfFloatArray y, int total, int plane, int channelsInGroup) {
+        int i = one(kc, total);
+        y.set(i, new HalfFloat(normed(x.get(i).getFloat32(), groups, weight, bias, i / plane, channelsInGroup)));
+    }
+
+    private static float normed(float v, FloatArray groups, FloatArray weight, FloatArray bias, int channel, int channelsInGroup) {
+        int group = channel / channelsInGroup;
+        return (v - groups.get(2 * group)) * groups.get(2 * group + 1) * weight.get(channel) + bias.get(channel);
+    }
+
+    /** Copies some rows of every channel, after group norm and SiLU. */
+    static void cutNormed(KernelContext kc, HalfFloatArray x, FloatArray groups, FloatArray weight, FloatArray bias, HalfFloatArray strip, int numbers, int stripPlane, int plane, int offset,
+            int channelsInGroup) {
+        int i = one(kc, numbers);
+        int channel = i / stripPlane;
+        float v = normed(x.get(channel * plane + offset + i % stripPlane).getFloat32(), groups, weight, bias, channel, channelsInGroup);
+        strip.set(i, new HalfFloat(v / (1.0f + TornadoMath.exp(-v))));
+    }
+
+    /** Copies some rows of a picture that is twice as large: each point is there 2 x 2 times. */
+    static void cutTwice(KernelContext kc, HalfFloatArray x, HalfFloatArray strip, int numbers, int stripRows, int rows, int cols, int top) {
+        int i = one(kc, numbers);
+        int col = i % (2 * cols);
+        int row = top + i / (2 * cols) % stripRows;
+        int channel = i / (2 * cols * stripRows);
+        strip.set(i, x.get((channel * rows + row / 2) * cols + col / 2));
+    }
+
+    /** Softmax of each row, times a number. 128 threads share one row. */
+    static void shares(KernelContext kc, FloatArray scores, HalfFloatArray shares, int rows, int cols, float scale, float by) {
+        float[] shared = kc.allocateFloatLocalArray(128);
+        int row = kc.groupIdx;
+        int thread = kc.localIdx;
+        if (row < rows) {
+            float most = -3.0e38f;
+            for (int i = thread; i < cols; i += 128) {
+                most = TornadoMath.max(most, scores.get(row * cols + i));
+            }
+            shared[thread] = most;
+            kc.localBarrier();
+            for (int i = 0; i < 128; i++) {
+                most = TornadoMath.max(most, shared[i]);
+            }
+            kc.localBarrier();
+            float sum = 0;
+            for (int i = thread; i < cols; i += 128) {
+                sum += TornadoMath.exp((scores.get(row * cols + i) - most) * scale);
+            }
+            shared[thread] = sum;
+            kc.localBarrier();
+            sum = 0;
+            for (int i = 0; i < 128; i++) {
+                sum += shared[i];
+            }
+            for (int i = thread; i < cols; i += 128) {
+                shares.set(row * cols + i, new HalfFloat(TornadoMath.exp((scores.get(row * cols + i) - most) * scale) / sum * by));
+            }
         }
     }
 
-    static void twice(KernelContext kc, HalfFloatArray x, HalfFloatArray y, int total, int rows, int cols) {
-        int i = kc.globalIdx;
-        if (i < total) {
-            int col = i % (2 * cols);
-            int row = i / (2 * cols) % (2 * rows);
-            int channel = i / (4 * rows * cols);
-            y.set(i, x.get((channel * rows + row / 2) * cols + col / 2));
-        }
+    /** From one row for each point to one for each channel. */
+    static void pasteTurned(KernelContext kc, HalfFloatArray x, HalfFloatArray y, int numbers, int channels, int points, int from, float by) {
+        int i = one(kc, numbers);
+        y.set(i % channels * points + from + i / channels, new HalfFloat(x.get(i).getFloat32() * by));
     }
 
     /** Copies some rows of every channel. */
     static void cut(KernelContext kc, HalfFloatArray x, HalfFloatArray strip, int numbers, int stripPlane, int plane, int offset) {
-        int i = kc.globalIdx;
-        if (i < numbers) {
-            strip.set(i, x.get(i / stripPlane * plane + offset + i % stripPlane));
-        }
+        int i = one(kc, numbers);
+        strip.set(i, x.get(i / stripPlane * plane + offset + i % stripPlane));
+    }
+
+    /** Puts the finished rows of every channel in their place, and adds the bias and what is there in another picture. */
+    static void pasteSum(KernelContext kc, HalfFloatArray strip, FloatArray bias, HalfFloatArray same, HalfFloatArray y, int numbers, int points, int stripPlane, int stripOffset, int plane, int offset) {
+        int i = one(kc, numbers);
+        int channel = i / points;
+        int point = i % points;
+        int to = channel * plane + offset + point;
+        y.set(to, new HalfFloat(strip.get(channel * stripPlane + stripOffset + point).getFloat32() + bias.get(channel) + same.get(to).getFloat32()));
     }
 
     /** Puts the finished rows of every channel in their place, and adds the bias. */
     static void paste(KernelContext kc, HalfFloatArray strip, FloatArray bias, HalfFloatArray y, int numbers, int points, int stripPlane, int stripOffset, int plane, int offset) {
-        int i = kc.globalIdx;
-        if (i < numbers) {
-            int channel = i / points;
-            int point = i % points;
-            y.set(channel * plane + offset + point, new HalfFloat(strip.get(channel * stripPlane + stripOffset + point).getFloat32() + bias.get(channel)));
+        int i = one(kc, numbers);
+        int channel = i / points;
+        int point = i % points;
+        y.set(channel * plane + offset + point, new HalfFloat(strip.get(channel * stripPlane + stripOffset + point).getFloat32() + bias.get(channel)));
+    }
+
+    /** 32 numbers of 8 bits after the scale that they share. */
+    static void unpackedQ8(KernelContext kc, ByteArray packed, ShortArray y, int total) {
+        int i = one(kc, total);
+        int block = i / 32 * 34;
+        y.set(i, LowPrecision.toBF16(packed.getHalfFloat(block).getFloat32() * packed.get(block + 2 + i % 32)));
+    }
+
+    static void unpackedQ4(KernelContext kc, ByteArray packed, ShortArray y, int total) {
+        int i = one(kc, total);
+        y.set(i, LowPrecision.toBF16(GgufKernels.q4_k(packed, i)));
+    }
+
+    /** Copies some rows of every channel, and one more column. What lies outside of the picture is zero. */
+    static void cutWithZeros(KernelContext kc, HalfFloatArray x, HalfFloatArray strip, int numbers, int stripRows, int rows, int cols, int top) {
+        int i = one(kc, numbers);
+        int col = i % (cols + 1);
+        int row = top + i / (cols + 1) % stripRows;
+        int channel = i / ((cols + 1) * stripRows);
+        float v = 0;
+        if (col < cols && row < rows) {
+            v = x.get((channel * rows + row) * cols + col).getFloat32();
         }
+        strip.set(i, new HalfFloat(v));
     }
 }
