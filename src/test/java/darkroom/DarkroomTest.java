@@ -265,4 +265,21 @@ class DarkroomTest {
         assertEquals(0x3f0001, small.getRGB(0, 0) & 0xffffff);
         assertEquals(0x000200, small.getRGB(1, 0) & 0xffffff);
     }
+
+    @Test
+    void unpacksNumbersOfSixBits() {
+        var packed = java.nio.ByteBuffer.allocate(210).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        packed.putShort(208, Float.floatToFloat16(0.5f));
+        for (int i = 0; i < 16; i++) {
+            packed.put(192 + i, (byte) (i - 3));
+        }
+        int number = 128 + 64 + 5; // in the second half, its third quarter: the high bits of the first bytes there
+        packed.put(64 + 5, (byte) 0xA7);
+        packed.put(128 + 32 + 5, (byte) 0b00_10_00_01);
+        var numbers = new float[256];
+        Weights.unpack(packed, 0, numbers, 0);
+        assertEquals(0.5f * (number / 16 - 3) * (0x2A - 32), numbers[number]);
+        assertEquals(0.5f * (128 / 16 - 3) * (0x17 - 32), numbers[128 + 5]);
+        assertEquals(0.5f * -3 * -32, numbers[0]);
+    }
 }

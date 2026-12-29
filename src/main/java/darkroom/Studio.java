@@ -263,6 +263,39 @@ public class Studio {
         });
     }
 
+    /** Words that the page expects to be ordered soon. */
+    public record Soon(String prompt) {
+    }
+
+    private final AtomicBoolean ahead = new AtomicBoolean();
+
+    /**
+     * Reads words before a picture is ordered, so that the order can start with the painting. Only for FLUX.2, whose reader works on the GPU, and only
+     * if nothing else is going on: it does without, rather than being in the way.
+     */
+    @POST
+    @jakarta.ws.rs.Path("read")
+    public void readAhead(Soon soon) {
+        String prompt = soon == null || soon.prompt() == null ? "" : soon.prompt().strip();
+        if (prompt.isEmpty() || prompt.length() > 1500 || refused(prompt) || prompts.containsKey("flux " + prompt) || !status.ready() || closing.get() || waiting.get() > 0
+                || !ahead.compareAndSet(false, true)) {
+            return;
+        }
+        gpu.execute(() -> {
+            try {
+                if (waiting.get() == 0 && !closing.get() && mossReader == null && mossPainter == null && monitor.free() > 4.0 * (1 << 30)) {
+                    read(prompt, false, 0, _ -> {
+                    });
+                }
+            } catch (IOException | RuntimeException e) {
+                LOG.warnf("Did not read ahead: %s", e.getMessage());
+                forget();
+            } finally {
+                ahead.set(false);
+            }
+        });
+    }
+
     /** The second painter comes when it is first chosen. The other one can work meanwhile. */
     private void fetchMoss(Job job, io.smallrye.mutiny.subscription.MultiEmitter<? super News> emitter) {
         try {
@@ -504,7 +537,7 @@ public class Studio {
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
     private void room(Job job, Consumer<News> tell) {
-        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null && job.to() == null && job.window() == null ? 6.2 : 5.6) * (1 << 30);
+        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null && job.to() == null && job.window() == null && !JitnnRuntime.onCuda() ? 6.2 : 5.6) * (1 << 30);
         for (int i = 0; i < 60 && !closing.get() && monitor.free() < needed; i++) {
             if (i == 0) {
                 tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, job.seed(), null));
