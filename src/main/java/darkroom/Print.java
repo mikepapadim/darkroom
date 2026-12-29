@@ -29,7 +29,7 @@ final class Print {
             System.exit(0);
         }
         long start = System.nanoTime();
-        var reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+        var reader = new PromptReader(PromptReader.Kind.QWEN3, Files.READER.path(), Files.TOKENIZER.path());
         float[] prompt = reader.read(args[3]).toFloatArray();
         reader.release();
         JitnnRuntime.reset();

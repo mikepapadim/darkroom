@@ -693,7 +693,7 @@ public class Studio {
             Tensor words = new Artist.Thoughts(left.words(), Morph.line(left.numbers(), right.numbers(), part)).onGpu();
             try {
                 for (int step = Morph.FIRST; step < steps; step++) {
-                    float[] way = networks.look(Tensor.of(x, 1, frame.patches(), Painter.CHANNELS), frame, null, null, words, levels[step]);
+                    float[] way = networks.look(Tensor.of(x, 1, frame.patches(), Painter.CHANNELS), frame, null, null, words, levels[step], levels[step + 1]);
                     for (int k = 0; k < x.length; k++) {
                         x[k] += (levels[step + 1] - levels[step]) * way[k];
                     }
@@ -817,7 +817,7 @@ public class Studio {
         float[] levels = networks.levels(patches);
         for (int step = 0; step < levels.length - 1; step++) {
             Tensor noisy = Tensor.of(x, 1, patches, Painter.CHANNELS);
-            float[] way = networks.look(noisy, frame, before, earlier, words, levels[step]);
+            float[] way = networks.look(noisy, frame, before, earlier, words, levels[step], levels[step + 1]);
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];

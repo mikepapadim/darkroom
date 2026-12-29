@@ -131,7 +131,7 @@ final class Kernels {
     }
 
     /** The numbers of a packed weight as BF16, without a table of 32 bits between. There is one operation for each packing. */
-    private static final Map<DType, CustomOp> UNPACKED = Map.of(DType.Q4_K, unpacked(DType.Q4_K), DType.Q8_0, unpacked(DType.Q8_0));
+    private static final Map<DType, CustomOp> UNPACKED = Map.of(DType.Q4_K, unpacked(DType.Q4_K), DType.Q6_K, unpacked(DType.Q6_K), DType.Q8_0, unpacked(DType.Q8_0));
 
     private static CustomOp unpacked(DType packing) {
         return CustomOp.builder("darkroomUnpacked" + packing).inputs(packing).output((in, a) -> in[0].shape(), DType.BF16).launch((e, n) -> {
@@ -140,6 +140,8 @@ final class Kernels {
             ShortArray y = e.bf16(n.out(0));
             if (packing == DType.Q8_0) {
                 e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ8, e.context(), packed, y, total));
+            } else if (packing == DType.Q6_K) {
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ6, e.context(), packed, y, total));
             } else {
                 e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ4, e.context(), packed, y, total));
             }
@@ -584,6 +586,11 @@ final class Kernels {
         int i = one(kc, total);
         int block = i / 32 * 34;
         y.set(i, LowPrecision.toBF16(packed.getHalfFloat(block).getFloat32() * packed.get(block + 2 + i % 32)));
+    }
+
+    static void unpackedQ6(KernelContext kc, ByteArray packed, ShortArray y, int total) {
+        int i = one(kc, total);
+        y.set(i, LowPrecision.toBF16(GgufKernels.q6_k(packed, i)));
     }
 
     static void unpackedQ4(KernelContext kc, ByteArray packed, ShortArray y, int total) {

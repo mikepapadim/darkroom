@@ -11,7 +11,8 @@ import ai.beestream.jitnn.Tensor;
 enum Artist {
 
     FLUX_2("flux", "FLUX.2 klein 4B", List.of(), true, Flux2::new),
-    MOSS("moss", "MOSS-Image", Files.TO_PAINT_WITH_MOSS, false, Moss::new);
+    MOSS("moss", "MOSS-Image", Files.TO_PAINT_WITH_MOSS, false, Moss::new),
+    FLUX_3("flux3", "FLUX.3 Image klein", Files.TO_PAINT_WITH_FLUX_3, true, Flux3::new);
 
     /** What the page calls it. */
     final String key;
@@ -78,9 +79,10 @@ enum Artist {
          * One look at a noisy picture.
          *
          * @param earlier the patches of a picture to change, or null
+         * @param next    the level after this look
          * @return the way to the clean picture
          */
-        float[] look(Tensor noisy, Frame frame, Tensor earlier, Frame before, Tensor thoughts, float level) throws IOException;
+        float[] look(Tensor noisy, Frame frame, Tensor earlier, Frame before, Tensor thoughts, float level, float next) throws IOException;
 
         void release();
     }
@@ -95,7 +97,7 @@ enum Artist {
         @Override
         public Thoughts read(String prompt) throws IOException {
             if (reader == null) {
-                reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+                reader = new PromptReader(PromptReader.Kind.QWEN3, Files.READER.path(), Files.TOKENIZER.path());
             }
             float[] numbers = reader.read(prompt).toFloatArray();
             JitnnRuntime.reset();
@@ -108,7 +110,7 @@ enum Artist {
         }
 
         @Override
-        public float[] look(Tensor noisy, Frame frame, Tensor earlier, Frame before, Tensor thoughts, float level) throws IOException {
+        public float[] look(Tensor noisy, Frame frame, Tensor earlier, Frame before, Tensor thoughts, float level, float next) throws IOException {
             if (painter == null) {
                 painter = new Painter(Files.PAINTER.path());
             }
@@ -146,7 +148,7 @@ enum Artist {
         }
 
         @Override
-        public float[] look(Tensor noisy, Frame frame, Tensor earlier, Frame before, Tensor thoughts, float level) throws IOException {
+        public float[] look(Tensor noisy, Frame frame, Tensor earlier, Frame before, Tensor thoughts, float level, float next) throws IOException {
             if (painter == null) {
                 painter = new MossPainter(Files.MOSS.path(), Files.MOSS_STEPS.path());
             }
@@ -155,6 +157,47 @@ enum Artist {
 
         @Override
         public void release() {
+            if (painter != null) {
+                painter.release();
+            }
+        }
+    }
+
+    private static final class Flux3 implements Networks {
+
+        private PromptReader reader;
+        private Flux3Painter painter;
+
+        @Override
+        public Thoughts read(String prompt) throws IOException {
+            if (reader == null) {
+                reader = new PromptReader(PromptReader.Kind.QWEN3_VL, Files.FLUX_3_READER.path(), Files.TOKENIZER.path());
+            }
+            Tensor thoughts = reader.read(prompt);
+            int words = thoughts.dim(1);
+            float[] numbers = thoughts.toFloatArray();
+            JitnnRuntime.reset();
+            return new Thoughts(words, numbers);
+        }
+
+        @Override
+        public float[] levels(int patches) {
+            return Flux3Painter.levels(Flux3Painter.STEPS);
+        }
+
+        @Override
+        public float[] look(Tensor noisy, Frame frame, Tensor earlier, Frame before, Tensor thoughts, float level, float next) throws IOException {
+            if (painter == null) {
+                painter = new Flux3Painter(Files.FLUX_3.path());
+            }
+            return painter.look(noisy, frame, earlier, before, thoughts, level, next).toFloatArray();
+        }
+
+        @Override
+        public void release() {
+            if (reader != null) {
+                reader.release();
+            }
             if (painter != null) {
                 painter.release();
             }

@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 
 import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
@@ -228,7 +229,7 @@ final class Painter {
         return weights.get(norm + (which == 0 ? "query" : "key") + "_norm.scale").to(DType.F32);
     }
 
-    private static Tensor seen(Tensor q, Tensor k, Tensor v) {
+    static Tensor seen(Tensor q, Tensor k, Tensor v) {
         try (var _ = Autocast.enableHalf()) {
             return F.scaledDotProductAttentionBTHD(q, k, v, null, false, -1);
         }
@@ -238,7 +239,7 @@ final class Painter {
         return linear(gated(linear(x, at + "0")), at + "2");
     }
 
-    private static Tensor gated(Tensor x) {
+    static Tensor gated(Tensor x) {
         if (JitnnRuntime.onMetal()) {
             return Metal.gated(x);
         }
@@ -246,7 +247,7 @@ final class Painter {
         return halves[0].silu().mul(halves[1]);
     }
 
-    private static Tensor moved(Tensor x, Tensor shift, Tensor scale) {
+    static Tensor moved(Tensor x, Tensor shift, Tensor scale) {
         return F.layerNorm(x, Tensor.ones(WIDTH), null, 1e-6f).mul(scale.add(1)).add(shift);
     }
 
@@ -266,24 +267,31 @@ final class Painter {
         return turns.computeIfAbsent(Arrays.asList(frame, before), _ -> {
             int one = frame.patches();
             int words = TEXT + one + (before == null ? 0 : before.patches());
-            float[] cos = new float[words * 64];
-            float[] sin = new float[words * 64];
-            for (int w = 0; w < words; w++) {
+            return turns(words, 2000, w -> {
                 boolean earlier = w >= TEXT + one;
                 int patch = earlier ? w - TEXT - one : w - TEXT;
                 int across = (earlier ? before : frame).cols();
-                int[] place = {earlier ? 10 : 0, patch < 0 ? 0 : patch / across, patch < 0 ? 0 : patch % across, patch < 0 ? w : 0};
-                for (int i = 0; i < 64; i++) {
-                    double angle = place[i / 16] * Math.pow(2000, -(i % 16) / 16.0);
-                    cos[w * 64 + i] = (float) Math.cos(angle);
-                    sin[w * 64 + i] = (float) Math.sin(angle);
-                }
-            }
-            return new Tensor[] {Tensor.persistent(Tensor.of(cos, 1, words, 1, 64, 1)), Tensor.persistent(Tensor.of(sin, 1, words, 1, 64, 1))};
+                return new double[] {earlier ? 10 : 0, patch < 0 ? 0 : patch / across, patch < 0 ? 0 : patch % across, patch < 0 ? w : 0};
+            });
         });
     }
 
-    private static Tensor clock(float level) {
+    /** Cosine and sine of 16 angles for each of the four numbers that say where a word or patch is. */
+    static Tensor[] turns(int words, double base, IntFunction<double[]> place) {
+        float[] cos = new float[words * 64];
+        float[] sin = new float[words * 64];
+        for (int w = 0; w < words; w++) {
+            double[] at = place.apply(w);
+            for (int i = 0; i < 64; i++) {
+                double angle = at[i / 16] * Math.pow(base, -(i % 16) / 16.0);
+                cos[w * 64 + i] = (float) Math.cos(angle);
+                sin[w * 64 + i] = (float) Math.sin(angle);
+            }
+        }
+        return new Tensor[] {Tensor.persistent(Tensor.of(cos, 1, words, 1, 64, 1)), Tensor.persistent(Tensor.of(sin, 1, words, 1, 64, 1))};
+    }
+
+    static Tensor clock(float level) {
         float[] waves = new float[256];
         for (int i = 0; i < 128; i++) {
             double angle = level * 1000.0 * Math.exp(-Math.log(10000) * i / 128);
