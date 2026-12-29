@@ -16,11 +16,14 @@
 //DEPS com.qxotic:jinfer-langchain4j:0.4.1
 //DEPS com.qxotic:jinfer-qwen35:0.4.1
 //DEPS com.qxotic:jam-native:0.4.1
+//SOURCES src/main/java/darkroom/Artist.java
 //SOURCES src/main/java/darkroom/Developer.java
 //SOURCES src/main/java/darkroom/Enlargement.java
 //SOURCES src/main/java/darkroom/Enlarger.java
 //SOURCES src/main/java/darkroom/EnlargerLayer.java
 //SOURCES src/main/java/darkroom/Files.java
+//SOURCES src/main/java/darkroom/Flux3Layer.java
+//SOURCES src/main/java/darkroom/Flux3Painter.java
 //SOURCES src/main/java/darkroom/Frame.java
 //SOURCES src/main/java/darkroom/Kernels.java
 //SOURCES src/main/java/darkroom/Layers.java
