@@ -123,7 +123,9 @@ final class Weights {
             if (products == DType.F32) {
                 return Gguf.linear(x, get(name), null);
             }
-            Tensor weight = Gguf.dequantize(get(name)).to(products);
+            Tensor packed = get(name);
+            Tensor unpacked = products == DType.BF16 && JitnnRuntime.onCuda() ? Kernels.unpacked(packed) : null;
+            Tensor weight = unpacked == null ? Gguf.dequantize(packed).to(products) : unpacked;
             int[] shape = x.shape().dims();
             int last = shape.length - 1;
             // as a plain table: with a batch in front, even of one, jitNN does not take cuBLAS for these types

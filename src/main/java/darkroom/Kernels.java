@@ -10,12 +10,16 @@ import ai.beestream.jitnn.Shape;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.engine.Emitter;
 import ai.beestream.jitnn.engine.Node;
+import ai.beestream.jitnn.kernels.GgufKernels;
+import ai.beestream.jitnn.kernels.LowPrecision;
 import ai.beestream.jitnn.natives.Libs;
 import uk.ac.manchester.tornado.api.KernelContext;
 import uk.ac.manchester.tornado.api.math.TornadoMath;
 import uk.ac.manchester.tornado.api.types.HalfFloat;
+import uk.ac.manchester.tornado.api.types.arrays.ByteArray;
 import uk.ac.manchester.tornado.api.types.arrays.FloatArray;
 import uk.ac.manchester.tornado.api.types.arrays.HalfFloatArray;
+import uk.ac.manchester.tornado.api.types.arrays.ShortArray;
 
 /** GPU kernels for pictures in 16 bits, [1, channels, rows, cols]. They run inside jitNN's plan, between its convolutions. */
 final class Kernels {
@@ -92,6 +96,22 @@ final class Kernels {
                     done = end;
                 }
             }).build();
+
+    /** The numbers of a packed weight as BF16, without a table of 32 bits between. There is one operation for each packing. */
+    private static final Map<DType, CustomOp> UNPACKED = Map.of(DType.Q4_K, unpacked(DType.Q4_K), DType.Q8_0, unpacked(DType.Q8_0));
+
+    private static CustomOp unpacked(DType packing) {
+        return CustomOp.builder("darkroomUnpacked" + packing).inputs(packing).output((in, a) -> in[0].shape(), DType.BF16).launch((e, n) -> {
+            int total = n.out(0).numel();
+            ByteArray packed = e.blocks(n.in(0));
+            ShortArray y = e.bf16(n.out(0));
+            if (packing == DType.Q8_0) {
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ8, e.context(), packed, y, total));
+            } else {
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ4, e.context(), packed, y, total));
+            }
+        }).build();
+    }
 
     /**
      * A 3 x 3 convolution at every second row and column, over a few rows at a time. Beyond the last row and column there are zeros. Inputs: x, the
@@ -306,6 +326,12 @@ final class Kernels {
         return NORM_SILU.apply(x, weight, bias);
     }
 
+    /** Null if this packing has no kernel here. */
+    static Tensor unpacked(Tensor weight) {
+        CustomOp op = UNPACKED.get(weight.dtype());
+        return op == null ? null : op.apply(weight);
+    }
+
     static Tensor halved(Tensor x, Tensor weight, Tensor bias) {
         return HALVED.apply(x, weight, bias);
     }
@@ -476,6 +502,22 @@ final class Kernels {
             int channel = i / points;
             int point = i % points;
             y.set(channel * plane + offset + point, new HalfFloat(strip.get(channel * stripPlane + stripOffset + point).getFloat32() + bias.get(channel)));
+        }
+    }
+
+    /** 32 numbers of 8 bits after the scale that they share. */
+    static void unpackedQ8(KernelContext kc, ByteArray packed, ShortArray y, int total) {
+        int i = kc.globalIdx;
+        if (i < total) {
+            int block = i / 32 * 34;
+            y.set(i, LowPrecision.toBF16(packed.getHalfFloat(block).getFloat32() * packed.get(block + 2 + i % 32)));
+        }
+    }
+
+    static void unpackedQ4(KernelContext kc, ByteArray packed, ShortArray y, int total) {
+        int i = kc.globalIdx;
+        if (i < total) {
+            y.set(i, LowPrecision.toBF16(GgufKernels.q4_k(packed, i)));
         }
     }
 

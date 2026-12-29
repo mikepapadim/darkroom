@@ -78,7 +78,7 @@ final class Enlarger {
                 if (i == BRIDGE) {
                     x = x.add(F.linear(x, weights.get("bridge.weight").to(DType.F32), null)).add(weights.get("bridge_bias"));
                 }
-                Tensor[] by = weights.get(at + "visual_modulation_table").narrow(0, strength, 1).to(DType.F32).reshape(1, 1, 6 * WIDTH).chunk(6, 2);
+                Tensor[] by = weights.get(at + "visual_modulation_table").to(DType.F32).narrow(0, strength, 1).reshape(1, 1, 6 * WIDTH).chunk(6, 2);
                 Tensor always = weights.get(at + "xattn_bias_table").narrow(0, strength, 1).reshape(1, 1, WIDTH);
                 x = x.add(attention(moved(x, by[0], by[1]), at + "self_attention.", places, turn).mul(by[2])).add(always);
                 x = x.add(think(moved(x, by[3], by[4]), at + "feed_forward.").mul(by[5]));
@@ -100,9 +100,12 @@ final class Enlarger {
         for (int i = 0; i < seen.length; i++) {
             int first = i * blocks;
             int count = Math.min(blocks, places.blocks() - first);
-            try (var _ = Autocast.enableHalf()) {
-                seen[i] = F.scaledDotProductAttentionBTHD(Kernels.block(q, places, first, count), Kernels.around(k, places, first, count), Kernels.around(v, places, first, count),
-                        Kernels.unseen(q, places, first, count), false, -1);
+            Tensor asking = Kernels.block(q, places, first, count);
+            Tensor asked = Kernels.around(k, places, first, count);
+            Tensor told = Kernels.around(v, places, first, count);
+            Tensor unseen = Kernels.unseen(q, places, first, count);
+            try (var _ = Autocast.enableHalf()) { // not around the kernels above, as it would give them 32 bits
+                seen[i] = F.scaledDotProductAttentionBTHD(asking, asked, told, unseen, false, -1);
             }
         }
         return weights.linear(Kernels.placed(places, seen), at + "out_layer.weight").add(weights.get(at + "out_layer.bias").to(DType.F32));
