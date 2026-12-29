@@ -7,7 +7,7 @@ import java.nio.file.Path;
 
 import ai.beestream.jitnn.Tensor;
 
-/** Compares each network with the numbers that check/ref/ref.py wrote. Arguments: text, look, change, wide, paint, develop. */
+/** Compares each network with the numbers that check/ref/ref.py wrote. Arguments: text, look, change, wide, paint, develop, enlarge. */
 final class Check {
 
     private static final Path FOLDER = Path.of(System.getProperty("check", "check"));
@@ -98,6 +98,41 @@ final class Check {
                 case "develop" -> {
                     float[] mine = new Developer(Files.DEVELOPER.path()).develop(numbers("clean.bin"), SIDE, SIDE);
                     compare("pixels", mine, numbers("pixels.bin"), 0, mine.length);
+                }
+                case "enlarge" -> { // from 256 x 384 to 512 x 768, against check/ref/enlarge.py
+                    int rows = 512, cols = 768;
+                    float[] large = numbers("enlarge/large.bin");
+                    for (int i = 0; i < large.length; i++) {
+                        large[i] = 2 * large[i] - 1;
+                    }
+                    long began = System.nanoTime();
+                    float[] points = new Scanner(MOSS.resolve("flux-1-vae.safetensors")).scan(new float[][] {large}, rows, cols)[0];
+                    float[] scaled = points.clone();
+                    for (int i = 0; i < points.length; i++) {
+                        scaled[i] *= .3611f;
+                    }
+                    System.out.printf("scanned, %.1f s%n", (System.nanoTime() - began) / 1e9);
+                    compare("points", scaled, numbers("enlarge/points.bin"), 0, points.length);
+                    var enlarger = new Enlarger(MOSS.resolve("Kandinsky-ImageSR-2.0-Flash-Q8_0.gguf"));
+                    float[] sharp = null;
+                    for (int i = 0; i < 2; i++) {
+                        began = System.nanoTime();
+                        sharp = enlarger.sharpen(numbers("enlarge/points.bin"), rows / 8, cols / 8, Enlarger.strength(2));
+                        System.out.printf("sharpened, %.1f s%n", (System.nanoTime() - began) / 1e9);
+                    }
+                    compare("clean picture", sharp, numbers("enlarge/clean.bin"), 0, sharp.length);
+                    enlarger.release();
+                    ai.beestream.jitnn.JitnnRuntime.reset();
+                    float[] clean = numbers("enlarge/clean.bin");
+                    for (int i = 0; i < clean.length; i++) {
+                        clean[i] /= .3611f;
+                    }
+                    var pixels = new float[1][];
+                    new Developer(MOSS.resolve("flux-1-vae.safetensors")).developPoints(new float[][] {clean}, rows / 8, cols / 8, (_, developed) -> pixels[0] = developed);
+                    for (int i = 0; i < pixels[0].length; i++) {
+                        pixels[0][i] = (Math.clamp(pixels[0][i], -1f, 1f) + 1) / 2;
+                    }
+                    compare("pixels", pixels[0], numbers("enlarge/pixels.bin"), 0, pixels[0].length);
                 }
                 case "moss-text" -> {
                     var reader = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf"));

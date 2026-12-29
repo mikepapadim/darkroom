@@ -94,6 +94,89 @@ final class Kernels {
             }).build();
 
     /**
+     * A 3 x 3 convolution at every second row and column, over a few rows at a time. Beyond the last row and column there are zeros. Inputs: x, the
+     * weight and the bias.
+     */
+    private static final CustomOp HALVED = CustomOp.builder("darkroomHalved").inputs(DType.F16, DType.F16, DType.F32)
+            .output((in, a) -> Shape.of(1, in[1].dim(0), in[0].dim(2) / 2, in[0].dim(3) / 2), DType.F16).launch((e, n) -> {
+                int in = n.in(0).dim(1);
+                int out = n.out(0).dim(1);
+                int rows = n.in(0).dim(2);
+                int cols = n.in(0).dim(3);
+                int rowsOut = n.out(0).dim(2);
+                int colsOut = n.out(0).dim(3);
+                int window = Math.min(rowsOut, Math.max(8, NUMBERS_AT_ONCE / ((4 * in + out) * colsOut)));
+                HalfFloatArray x = e.f16(n.in(0));
+                HalfFloatArray weight = e.f16(n.in(1));
+                FloatArray bias = e.f32(n.in(2));
+                HalfFloatArray y = e.f16(n.out(0));
+                int numbersIn = in * (2 * window + 1) * (cols + 1);
+                HalfFloatArray stripIn = e.sharedScratchF16("darkroomStripIn", numbersIn);
+                HalfFloatArray stripOut = e.sharedScratchF16("darkroomStripOut", out * window * colsOut);
+                for (int done = 0; done < rowsOut; done += window) {
+                    int top = Math.min(done, rowsOut - window);
+                    int from = done;
+                    int points = (top + window - from) * colsOut;
+                    int numbers = out * points;
+                    e.task(Emitter.grid1D(numbersIn), (g, id) -> g.task(id, Kernels::cutWithZeros, e.context(), x, stripIn, numbersIn, 2 * window + 1, rows, cols, 2 * top));
+                    if (!Libs.conv2dHalf(e, stripIn, weight, stripOut, null, 1, in, 2 * window + 1, cols + 1, out, window, colsOut, 3, 2, 0, 0)) {
+                        throw new IllegalStateException("no 16-bit convolution: cuDNN 9 is missing");
+                    }
+                    e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Kernels::paste, e.context(), stripOut, bias, y, numbers, points, window * colsOut, (from - top) * colsOut, rowsOut * colsOut,
+                            from * colsOut));
+                }
+            }).build();
+
+    /** Rows of a table [1, places, heads, 128] for some blocks: their own, or what they look at. Attributes: rows, columns, first block, blocks, side of a block and of what it takes. */
+    private static final CustomOp BLOCKS = CustomOp.builder("darkroomBlocks").inputs(DType.F16)
+            .output((in, a) -> Shape.of(a[3], a[4] * a[5], in[0].dim(2), HEAD), DType.F16).launch((e, n) -> {
+                int rows = n.iattr[0];
+                int cols = n.iattr[1];
+                int first = n.iattr[2];
+                int high = n.iattr[4];
+                int wide = n.iattr[5];
+                int back = n.iattr[6];
+                int width = n.in(0).dim(2) * HEAD;
+                int total = n.out(0).numel();
+                HalfFloatArray x = e.f16(n.in(0));
+                HalfFloatArray y = e.f16(n.out(0));
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::blocks, e.context(), x, y, total, width, rows, cols, first, high, wide, back));
+            }).build();
+
+    /** Minus infinity for each place of a block and each that the block looks at but this place does not see, else 0. The input only says that there is a GPU. */
+    private static final CustomOp UNSEEN = CustomOp.builder("darkroomUnseen").inputs(DType.F16)
+            .output((in, a) -> Shape.of(a[3], 1, Places.BLOCK * Places.BLOCK, Places.around(a[0]) * Places.around(a[1])), DType.F32).launch((e, n) -> {
+                int rows = n.iattr[0];
+                int cols = n.iattr[1];
+                int first = n.iattr[2];
+                int total = n.out(0).numel();
+                FloatArray y = e.f32(n.out(0));
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unseen, e.context(), y, total, rows, cols, first));
+            }).build();
+
+    /** What the places of all blocks saw, back in the order of the places, in 32 bits. There is one operation for each number of tables. */
+    private static final Map<Integer, CustomOp> PLACED = new ConcurrentHashMap<>();
+
+    private static CustomOp placed(int tables) {
+        var types = new DType[tables];
+        Arrays.fill(types, DType.F16);
+        return CustomOp.builder("darkroomPlaced" + tables).inputs(types).output((in, a) -> Shape.of(1, a[0] * a[1], in[0].dim(2) * HEAD), DType.F32).launch((e, n) -> {
+            int rows = n.iattr[0];
+            int cols = n.iattr[1];
+            FloatArray y = e.f32(n.out(0));
+            int before = 0;
+            for (int i = 0; i < tables; i++) {
+                HalfFloatArray x = e.f16(n.in(i));
+                int width = n.in(i).dim(2) * HEAD;
+                int total = n.in(i).numel();
+                int first = before;
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::placed, e.context(), x, y, total, width, rows, cols, first));
+                before += n.in(i).dim(0);
+            }
+        }).build();
+    }
+
+    /**
      * Questions or keys for attention, straight out of a wide table: normalised, turned by the place of each word, and in 16 bits. One kernel instead
      * of eight, which would each carry the whole table through the memory. Inputs: the table, the scale of the norm, cosine and sine. Attributes: the first
      * column and the heads.
@@ -221,6 +304,28 @@ final class Kernels {
 
     static Tensor normSilu(Tensor x, Tensor weight, Tensor bias) {
         return NORM_SILU.apply(x, weight, bias);
+    }
+
+    static Tensor halved(Tensor x, Tensor weight, Tensor bias) {
+        return HALVED.apply(x, weight, bias);
+    }
+
+    /** The places of some blocks. */
+    static Tensor block(Tensor x, Places places, int first, int count) {
+        return BLOCKS.apply(new int[] {places.rows(), places.cols(), first, count, Places.BLOCK, Places.BLOCK, 0}, new float[0], x);
+    }
+
+    /** All that these blocks look at. */
+    static Tensor around(Tensor x, Places places, int first, int count) {
+        return BLOCKS.apply(new int[] {places.rows(), places.cols(), first, count, Places.around(places.rows()), Places.around(places.cols()), 1}, new float[0], x);
+    }
+
+    static Tensor unseen(Tensor x, Places places, int first, int count) {
+        return UNSEEN.apply(new int[] {places.rows(), places.cols(), first, count}, new float[0], x);
+    }
+
+    static Tensor placed(Places places, Tensor... blocks) {
+        return PLACED.computeIfAbsent(blocks.length, Kernels::placed).apply(new int[] {places.rows(), places.cols()}, new float[0], blocks);
     }
 
     /** Every point becomes 2 x 2 points. */
@@ -371,6 +476,73 @@ final class Kernels {
             int channel = i / points;
             int point = i % points;
             y.set(channel * plane + offset + point, new HalfFloat(strip.get(channel * stripPlane + stripOffset + point).getFloat32() + bias.get(channel)));
+        }
+    }
+
+    /** Copies some rows of every channel, and one more column. What lies outside of the picture is zero. */
+    static void cutWithZeros(KernelContext kc, HalfFloatArray x, HalfFloatArray strip, int numbers, int stripRows, int rows, int cols, int top) {
+        int i = kc.globalIdx;
+        if (i < numbers) {
+            int col = i % (cols + 1);
+            int row = top + i / (cols + 1) % stripRows;
+            int channel = i / ((cols + 1) * stripRows);
+            float v = 0;
+            if (col < cols && row < rows) {
+                v = x.get((channel * rows + row) * cols + col).getFloat32();
+            }
+            strip.set(i, new HalfFloat(v));
+        }
+    }
+
+    static void blocks(KernelContext kc, HalfFloatArray x, HalfFloatArray y, int total, int width, int rows, int cols, int first, int high, int wide, int back) {
+        int i = kc.globalIdx;
+        if (i < total) {
+            int place = i / width % (high * wide);
+            int block = first + i / width / (high * wide);
+            int across = (cols + Places.BLOCK - 1) / Places.BLOCK;
+            int top = Places.start(block / across, rows);
+            int left = Places.start(block % across, cols);
+            if (back == 1) {
+                top = Places.from(top, high, rows);
+                left = Places.from(left, wide, cols);
+            }
+            y.set(i, x.get(((top + place / wide) * cols + left + place % wide) * width + i % width));
+        }
+    }
+
+    static void unseen(KernelContext kc, FloatArray y, int total, int rows, int cols, int first) {
+        int i = kc.globalIdx;
+        if (i < total) {
+            int high = Places.around(rows);
+            int wide = Places.around(cols);
+            int seen = i % (high * wide);
+            int place = i / (high * wide) % (Places.BLOCK * Places.BLOCK);
+            int block = first + i / (high * wide) / (Places.BLOCK * Places.BLOCK);
+            int across = (cols + Places.BLOCK - 1) / Places.BLOCK;
+            int top = Places.start(block / across, rows);
+            int left = Places.start(block % across, cols);
+            int down = Places.from(top, high, rows) + seen / wide - Places.from(top + place / Places.BLOCK, Places.SEEN, rows);
+            int right = Places.from(left, wide, cols) + seen % wide - Places.from(left + place % Places.BLOCK, Places.SEEN, cols);
+            float v = -3.0e38f;
+            if (down >= 0 && down < Places.SEEN && right >= 0 && right < Places.SEEN) {
+                v = 0;
+            }
+            y.set(i, v);
+        }
+    }
+
+    /** A place that is in two blocks is taken from the first. */
+    static void placed(KernelContext kc, HalfFloatArray x, FloatArray y, int total, int width, int rows, int cols, int first) {
+        int i = kc.globalIdx;
+        if (i < total) {
+            int place = i / width % (Places.BLOCK * Places.BLOCK);
+            int block = first + i / width / (Places.BLOCK * Places.BLOCK);
+            int across = (cols + Places.BLOCK - 1) / Places.BLOCK;
+            int row = Places.start(block / across, rows) + place / Places.BLOCK;
+            int col = Places.start(block % across, cols) + place % Places.BLOCK;
+            if (row / Places.BLOCK == block / across && col / Places.BLOCK == block % across) {
+                y.set((row * cols + col) * width + i % width, x.get(i).getFloat32());
+            }
         }
     }
 }
