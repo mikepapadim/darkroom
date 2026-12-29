@@ -89,6 +89,8 @@ Say nothing, and what was there goes away.
 Left: the pictures before. "A sleeping ginger cat lying on the wooden table" over the bread, and no words over the jug, whose shadow stays, since it was not marked.
 Pixels that are not marked stay exactly as they were, but for a soft edge of about 40 pixels. The painter sees the picture with a hole in it, so it knows the
 place; after each of its four steps, the rest of the picture is put back. In a picture of 512 x 512 this took 5.9 and 8 s on an RTX 3070.
+Of a larger picture, the painter gets a window of 768 x 768 around the part, unless the part is too big for that: in one of 1024 x 1024, this took 11.6 and 15.6 s, the
+longer one with the networks still to be loaded.
 
 ## A film from one picture to another
 
