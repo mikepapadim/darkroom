@@ -6,7 +6,18 @@ package darkroom;
  */
 final class Morph {
 
+    static final int BETWEEN = 7;
+
+    /** The noise level at which the pictures are blended, as a step of the painter. At the first one, nothing would be left of the two pictures. */
+    static final int FIRST = 1;
+
     private Morph() {
+    }
+
+    /** How far each picture is on the way, from 0 to 1. Most happens around the middle, so more of them are there. */
+    static double part(int picture) {
+        double side = 2.0 * (picture + 1) / (BETWEEN + 1) - 1;
+        return 0.5 + 0.5 * Math.signum(side) * Math.pow(Math.abs(side), 1.5);
     }
 
     /** Between two tables, in a straight line. */

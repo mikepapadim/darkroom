@@ -185,8 +185,8 @@ public class Studio {
         }
         if (order.to() != null) {
             try {
-                if (earlier == null || !Print.made(GALLERY.resolve(named(order.to()) ? order.to() : "")).frame().equals(before) || patches(order.to()).length != earlier.length) {
-                    return Multi.createFrom().item(problem("A film needs two pictures of the same size and shape."));
+                if (earlier == null || order.to().equals(order.from()) || !Print.made(GALLERY.resolve(named(order.to()) ? order.to() : "")).frame().equals(before) || patches(order.to()).length != earlier.length) {
+                    return Multi.createFrom().item(problem("A film needs two different pictures of the same size and shape."));
                 }
                 words = first(order.from());
             } catch (IOException e) {
@@ -439,7 +439,7 @@ public class Studio {
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
     private void room(Job job, Consumer<News> tell) {
-        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null ? 6.2 : 5.6) * (1 << 30);
+        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null && job.to() == null ? 6.2 : 5.6) * (1 << 30);
         for (int i = 0; i < 60 && !closing.get() && monitor.free() < needed; i++) {
             if (i == 0) {
                 tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, job.seed(), null));
@@ -504,8 +504,6 @@ public class Studio {
         return story.words();
     }
 
-    private static final int BETWEEN = 7;
-
     /** The pictures between two others. They are only told to the page, not kept. */
     private void film(Job job, Consumer<News> tell) throws IOException {
         long start = System.nanoTime();
@@ -521,19 +519,20 @@ public class Studio {
         float[] leftNoise = noise(Print.made(GALLERY.resolve(job.from())).seed(), last.length);
         float[] rightNoise = noise(Print.made(GALLERY.resolve(job.to())).seed(), last.length);
         float[] levels = Painter.levels(STEPS, frame.patches());
-        var painted = new float[BETWEEN][];
-        for (int i = 0; i < BETWEEN; i++) {
-            double part = (i + 1.0) / (BETWEEN + 1);
-            int first = job.id().charAt(0) - '0';
-            float[] x = Morph.line(Morph.line(job.earlier(), last, part), Morph.arc(leftNoise, rightNoise, part), levels[first]);
+        var painted = new float[Morph.BETWEEN][];
+        var preview = new Preview();
+        for (int i = 0; i < Morph.BETWEEN; i++) {
+            double part = Morph.part(i);
+            float[] x = Morph.line(Morph.line(job.earlier(), last, part), Morph.arc(leftNoise, rightNoise, part), levels[Morph.FIRST]);
             Tensor words = Tensor.persistent(Tensor.of(Morph.line(left, right, part), 1, PromptReader.LENGTH, left.length / PromptReader.LENGTH));
             try {
-                for (int step = first; step < STEPS; step++) {
+                for (int step = Morph.FIRST; step < STEPS; step++) {
                     float[] way = painter.look(Tensor.of(x, 1, frame.patches(), Painter.CHANNELS), frame, words, levels[step]).toFloatArray();
                     for (int k = 0; k < x.length; k++) {
                         x[k] += (levels[step + 1] - levels[step]) * way[k];
                     }
-                    tell.accept(new News("Painting", step + 1, since(start), null, null, job.seed(), null, i));
+                    String rough = step == STEPS - 1 ? inline(preview.of(x, frame.rows(), frame.cols())) : null;
+                    tell.accept(new News("Painting", step + 1, since(start), rough, null, job.seed(), null, i));
                 }
             } finally {
                 words.release();
@@ -547,10 +546,10 @@ public class Studio {
         }
         tell.accept(new News("Developing", STEPS, since(start), null, null, job.seed(), null, 0));
         long developing = System.nanoTime();
-        developer.develop(painted, frame.rows(), frame.cols(), (i, pixels) -> tell.accept(new News(i == BETWEEN - 1 ? "Done" : "Developed", STEPS, since(start),
+        developer.develop(painted, frame.rows(), frame.cols(), (i, pixels) -> tell.accept(new News(i == Morph.BETWEEN - 1 ? "Done" : "Developed", STEPS, since(start),
                 inline(Print.image(pixels, frame)), null, job.seed(), null, i)));
         monitor.took("develop", "jitNN", "GPU", System.nanoTime() - developing);
-        LOG.infof("%d between two of %d x %d in %.1f s", BETWEEN, frame.width(), frame.height(), since(start));
+        LOG.infof("%d between two of %d x %d in %.1f s", Morph.BETWEEN, frame.width(), frame.height(), since(start));
     }
 
     private static float[] noise(long seed, int numbers) {
