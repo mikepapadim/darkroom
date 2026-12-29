@@ -9,7 +9,7 @@ on your own GPU.
 jbang darkroom@mikepapadim
 ```
 
-On Linux with an NVIDIA GPU of 8 GB, or on a Mac with an Apple chip; [what else it needs](#run-it).
+On Linux or Windows with an NVIDIA GPU of 8 GB, or on a Mac with an Apple chip; [what else it needs](#run-it).
 
 ![Four drafts of a purple tornado rising from a coffee cup develop in red darkroom light. One is printed large, then a sentence turns it into a stormy night with lightning. Beside it, the page shows which library works, and live numbers from Quarkus](media/java-tornado.gif)
 
@@ -131,6 +131,9 @@ there is no SDK to install. Without JBang: clone this repository and use `./run.
 **On Linux** you need x86-64, an NVIDIA GPU with 8 GB, its driver, the CUDA toolkit 12.6 or newer, cuDNN 9 (without it, developing takes about five times longer), and 32 GB of memory: Java held up to 15 GB here. A picture of 1024 x 1024
 takes up to 7 GB of the GPU, so close what else uses it; Darkroom waits up to a minute for room. Smaller pictures need less. This has only been run on an RTX 3070 so far.
 
+**On Windows** you need the same as on Linux, with cuDNN 9 for the same version of CUDA as the toolkit; Darkroom finds it where its installer puts it. Without JBang, use `./run.sh` in Git Bash, which comes with Git.
+This has only been run on an RTX 4070 Ti so far, on Windows 11.
+
 **On a Mac** you need an Apple chip, and nothing to install besides JBang, or JDK 25 for `./run.sh`. The GPU shares the memory of the computer: Java held 16 to 21 GB of it here.
 This has only been run on an M3 Pro with 36 GB so far, on macOS 26.
 
@@ -157,7 +160,7 @@ Medians of three starts on a Core i9-14900, with the networks already downloaded
 pictures took 22.4 and 19.0 s native, and 22.6 and 19.0 s on the JVM. That time goes to the GPU and to copying the networks there. With the same words and seed, the native image painted the same pixels as the JVM, in all
 shapes, drafts, a change and a large print.
 
-- `./run.sh leyden` starts Darkroom once more after a build, to learn what it loads. It needs JDK 25 or newer, and learns again when the JDK changes.
+- `./run.sh leyden` starts Darkroom once more after a build, to learn what it loads. It needs JDK 25 or newer, and learns again when the JDK changes. It does not work on Windows so far.
 - `./run.sh native` works on Linux only so far. It needs GraalVM 25.0.4 or newer in `GRAALVM_HOME`, gcc, and about 5 GB of memory for a build of a minute on 24 cores. To take the program elsewhere, copy
   `target/darkroom-1.0.0-runner` with the `.so` files beside it. The driver, the CUDA toolkit and cuDNN are still needed there.
 
