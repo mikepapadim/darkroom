@@ -78,7 +78,7 @@ public class Monitor {
 
     /** NVIDIA's management library, which comes with the driver. */
     private void open() throws Throwable {
-        var library = SymbolLookup.libraryLookup("libnvidia-ml.so.1", Arena.global());
+        var library = SymbolLookup.libraryLookup(Windows.HERE ? "nvml.dll" : "libnvidia-ml.so.1", Arena.global());
         var linker = Linker.nativeLinker();
         var one = FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS);
         check((int) linker.downcallHandle(library.findOrThrow("nvmlInit_v2"), FunctionDescriptor.of(ValueLayout.JAVA_INT)).invokeExact());
@@ -117,10 +117,13 @@ public class Monitor {
         return ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getTotalMemorySize();
     }
 
-    /** What Linux or macOS says the process holds, inside and outside of the Java heap. */
+    /** What Linux, macOS or Windows says the process holds, inside and outside of the Java heap. */
     private static double resident() {
         if (Mac.HERE) {
             return Mac.resident();
+        }
+        if (Windows.HERE) {
+            return Windows.resident();
         }
         try {
             for (String line : java.nio.file.Files.readAllLines(Path.of("/proc/self/status"))) {

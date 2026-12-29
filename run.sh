@@ -19,6 +19,7 @@ build() { # <what it makes> <options of Maven...>
 java=${JAVA_HOME:+$JAVA_HOME/bin/}java
 device=cuda
 [ "$(uname)" = Darwin ] && device=metal
+[[ $(uname) = MINGW* && ${1:-jvm} =~ ^(leyden|native)$ ]] && { echo "$1 does not work on Windows so far. Use ./run.sh" >&2; exit 1; }
 options=(-Xmx12g -XX:MaxDirectMemorySize=24g --enable-native-access=ALL-UNNAMED --add-modules=jdk.incubator.vector
     -XX:+UnlockExperimentalVMOptions -XX:-EnableJVMCI -Djitnn.backend=tornado -Djitnn.device=$device)
 
