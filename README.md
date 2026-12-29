@@ -228,6 +228,9 @@ four, with the same pixels.
 The networks stay in the memory of the host between pictures. Copying the painter's 2.6 GB to the GPU takes about 2 s of each picture on this computer, whose
 PCIe link was found to run at generation 1 instead of 4 in all the measurements above. On a day when it ran at generation 4, a second picture took 10.6 s and four drafts 10.3 s.
 
+A change of a 1024 x 1024 picture shows the painter two pictures at once. It now works in 16 bits between its large products, which takes 0.9 GB less of the GPU, so it
+fits beside a desktop that uses 1.2 GB. It took 32.2 s, and 26.9 s for the next one, with the link at generation 1.
+
 | 1024 x 1024 on an M3 Pro | |
 |---|---:|
 | Whole picture: the first, and two more later | 43.9, 42.4 and 42.6 s |
