@@ -125,7 +125,7 @@
         'Tiny library': 'A tiny library built inside a hollow tree trunk, warm lamps, hundreds of small books, a spiral staircase, moss and mushrooms outside, tilt-shift photograph',
     };
     for (const [name, text] of Object.entries(ideas)) {
-        $('ideas').append(Object.assign(document.createElement('button'), {textContent: name, onclick: () => { if ($('prompt').readOnly) return; $('prompt').value = text; $('undo').hidden = true; $('prompt').focus(); }}));
+        $('ideas').append(Object.assign(document.createElement('button'), {textContent: name, onclick: () => { if ($('prompt').readOnly) return; $('prompt').value = text; $('undo').hidden = true; $('prompt').focus(); soon(); }}));
     }
     function shape(ratio) { $('stage').style.setProperty('--shape', ratio); }
     const chosen = name => document.querySelector(`[name=${name}]:checked`).value;
@@ -237,7 +237,7 @@
             $('status').textContent = e.message;
         }
         work(null);
-        $('describe').disabled = $('prompt').readOnly = false; $('go').disabled = !wasReady;
+        $('describe').disabled = $('prompt').readOnly = false; $('go').disabled = !wasReady; soon();
     };
     async function lines(answer, each) {
         const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -251,6 +251,17 @@
         const size = +document.querySelector('[name=size]:checked').value;
         make({prompt: $('prompt').value, shape: chosen('shape'), painter: chosen('painter'), ...(size === 4 ? {size: 512, count: 4} : {size})});
     };
+    // while you pause, the words are read already, so that the picture starts with the painting
+    let pause, read = '';
+    function soon() {
+        clearTimeout(pause);
+        pause = setTimeout(() => {
+            const prompt = $('prompt').value.trim();
+            if (prompt.length < 12 || prompt === read || $('go').disabled || chosen('painter') !== 'flux') return;
+            read = prompt; fetch('api/read', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt})}).catch(() => {});
+        }, 1200);
+    }
+    $('prompt').addEventListener('input', soon);
     // the line on the right shows who works for this picture: MOSS-Image has its words read on the CPU
     function line(moss) {
         const read = $('s-read'), paint = $('s-paint');
