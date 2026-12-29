@@ -456,7 +456,7 @@ public class Studio {
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
     private void room(Job job, Consumer<News> tell) {
-        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null ? 6.2 : 5.6) * (1 << 30);
+        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null && !JitnnRuntime.onCuda() ? 6.2 : 5.6) * (1 << 30);
         for (int i = 0; i < 60 && !closing.get() && monitor.free() < needed; i++) {
             if (i == 0) {
                 tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, job.seed(), null));
