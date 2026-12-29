@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
-import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
@@ -79,7 +78,7 @@ final class Enlarger {
             Tensor x = dense(patches, "visual_embeddings.in_layer");
             for (int i = 0; i < LAYERS; i++) {
                 if (i == BRIDGE) {
-                    x = x.add(half(x, "bridge.weight")).add(weights.get("bridge_bias"));
+                    x = EnlargerLayer.bridge(x, weights.get("bridge.weight"), weights.get("bridge_bias"));
                 }
                 String at = "visual_transformer_blocks." + i + ".";
                 Tensor by = weights.get(at + "visual_modulation_table");
@@ -89,20 +88,13 @@ final class Enlarger {
                 x = EnlargerLayer.think(x, by, weights.get(at + "feed_forward.in_layer.weight"), weights.get(at + "feed_forward.out_layer.weight"), strength);
             }
             Tensor time = weights.get("time_embed_table").narrow(0, strength, 1).silu();
-            Tensor[] last = dense(time, "out_layer.modulation.out_layer").reshape(1, 1, 2 * WIDTH).chunk(2, 2);
-            return dense(F.layerNorm(x, Tensor.ones(WIDTH), null, 1e-5f).mul(last[1].add(1)).add(last[0]), "out_layer.out_layer");
+            Tensor last = dense(time, "out_layer.modulation.out_layer").reshape(2 * WIDTH).half();
+            return EnlargerLayer.leave(x, last, weights.get("out_layer.out_layer.weight"), full("out_layer.out_layer.bias"));
         });
     }
 
     private Tensor full(String name) {
         return weights.get(name).to(DType.F32);
-    }
-
-    /** A product in 16 bits. */
-    private Tensor half(Tensor x, String name) {
-        try (var _ = Autocast.enableHalf()) {
-            return F.linear(x.half(), weights.get(name), null).to(DType.F32);
-        }
     }
 
     private Tensor dense(Tensor x, String name) {

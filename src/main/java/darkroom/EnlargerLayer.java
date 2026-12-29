@@ -2,6 +2,7 @@ package darkroom;
 
 import ai.beestream.jitnn.CustomOp;
 import ai.beestream.jitnn.DType;
+import ai.beestream.jitnn.Shape;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.engine.Emitter;
 import ai.beestream.jitnn.kernels.GemmKernels;
@@ -93,12 +94,47 @@ final class EnlargerLayer {
         }
     }).build();
 
+    /** A product added to x once, between two layers. Inputs: x, the weight and the bias. */
+    private static final CustomOp BRIDGE = CustomOp.builder("darkroomBridge").inputs(DType.F32, DType.F16, DType.F32).output((in, a) -> in[0].shape(), DType.F32).launch((e, n) -> {
+        int places = n.in(0).dim(1);
+        int total = places * WIDTH;
+        FloatArray x = e.f32(n.in(0));
+        FloatArray bias = e.f32(n.in(2));
+        FloatArray y = e.f32(n.out(0));
+        var room = new Room(e, places);
+        e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::halved, e.context(), x, room.in(), total));
+        product(e, room.in(), e.f16(n.in(1)), WIDTH, room.out(), places);
+        e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::bridged, e.context(), x, room.out(), bias, y, total, WIDTH));
+    }).build();
+
+    /** From the last layer to the numbers of each place. Inputs: x, shift and scale, the weight and the bias. */
+    private static final CustomOp LEAVE = CustomOp.builder("darkroomLeave").inputs(DType.F32, DType.F16, DType.F16, DType.F32)
+            .output((in, a) -> Shape.of(1, in[0].dim(1), in[2].dim(0)), DType.F32).launch((e, n) -> {
+                int places = n.in(0).dim(1);
+                int width = n.in(2).dim(0);
+                int total = places * width;
+                FloatArray bias = e.f32(n.in(3));
+                FloatArray y = e.f32(n.out(0));
+                var room = new Room(e, places);
+                moved(e, e.f32(n.in(0)), e.f16(n.in(1)), room.in(), places, 0, 0);
+                product(e, room.in(), e.f16(n.in(2)), width, room.out(), places);
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::left, e.context(), room.out(), bias, y, total, width));
+            }).build();
+
     static Tensor attend(Tensor x, Tensor by, Tensor always, Tensor wide, Tensor bias, Tensor scaleQ, Tensor scaleK, Tensor cos, Tensor sin, Tensor out, Tensor lastBias, int strength, int rows, int cols) {
         return ATTEND.apply(new int[] {strength, rows, cols}, new float[0], x, by, always, wide, bias, scaleQ, scaleK, cos, sin, out, lastBias);
     }
 
     static Tensor think(Tensor x, Tensor by, Tensor wide, Tensor out, int strength) {
         return THINK.apply(new int[] {strength}, new float[0], x, by, wide, out);
+    }
+
+    static Tensor bridge(Tensor x, Tensor weight, Tensor bias) {
+        return BRIDGE.apply(x, weight, bias);
+    }
+
+    static Tensor leave(Tensor x, Tensor by, Tensor weight, Tensor bias) {
+        return LEAVE.apply(x, by, weight, bias);
     }
 
     /** Layer norm, then scale and shift, for some places. */
@@ -111,6 +147,12 @@ final class EnlargerLayer {
         ByteArray packed = e.blocks(weight);
         e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::unpacked, e.context(), packed, room.weight(), total));
         if (!Libs.gemmHalfOut(e, x, room.weight(), y, bias, places, weight.dim(0), weight.dim(1), 0, 1, after)) {
+            throw new IllegalStateException("no 16-bit product: cuBLAS is missing");
+        }
+    }
+
+    private static void product(Emitter e, HalfFloatArray x, HalfFloatArray weight, int width, HalfFloatArray y, int places) {
+        if (!Libs.gemmHalfOut(e, x, weight, y, null, places, width, WIDTH, 0, 1, 0)) {
             throw new IllegalStateException("no 16-bit product: cuBLAS is missing");
         }
     }
@@ -199,5 +241,20 @@ final class EnlargerLayer {
     static void add(KernelContext kc, FloatArray x, HalfFloatArray more, HalfFloatArray by, FloatArray y, int total, int width, int from, int gate) {
         int i = Kernels.one(kc, total);
         y.set(from + i, x.get(from + i) + more.get(i).getFloat32() * by.get(gate + i % width).getFloat32());
+    }
+
+    static void halved(KernelContext kc, FloatArray x, HalfFloatArray y, int total) {
+        int i = Kernels.one(kc, total);
+        y.set(i, new HalfFloat(x.get(i)));
+    }
+
+    static void bridged(KernelContext kc, FloatArray x, HalfFloatArray more, FloatArray bias, FloatArray y, int total, int width) {
+        int i = Kernels.one(kc, total);
+        y.set(i, x.get(i) + more.get(i).getFloat32() + bias.get(i % width));
+    }
+
+    static void left(KernelContext kc, HalfFloatArray x, FloatArray bias, FloatArray y, int total, int width) {
+        int i = Kernels.one(kc, total);
+        y.set(i, x.get(i).getFloat32() + bias.get(i % width));
     }
 }
