@@ -170,7 +170,7 @@ class DarkroomTest {
         var joined = Repaint.join(before, after, share, frame);
         assertEquals(0x123456, joined.getRGB(3, 3) & 0xffffff);
         assertEquals(0, joined.getRGB(frame.width() - 1, frame.height() - 1) & 0xffffff);
-        assertEquals(0xff, joined.getRGB(10 * 16 + 8, 6 * 16 + 8) & 0xff, 1);
+        assertEquals(250, joined.getRGB(10 * 16 + 8, 6 * 16 + 8) & 0xff, 1); // half a pixel from the middle of the patch
     }
 
     @Test
