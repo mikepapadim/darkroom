@@ -179,10 +179,8 @@ final class Enlargement {
         return IntStream.range(0, count).map(i -> count == 1 ? 0 : (int) Math.rint((double) i * (side - tile) / (count - 1) / 16) * 16).toArray();
     }
 
-    private static float[] cut(float[] picture, int channels, int rows, int cols, Tile tile) {
-        if (tile.rows() == rows && tile.cols() == cols) {
-            return picture;
-        }
+    /** A copy of a part. */
+    static float[] cut(float[] picture, int channels, int rows, int cols, Tile tile) {
         var piece = new float[channels * tile.rows() * tile.cols()];
         IntStream.range(0, channels * tile.rows()).parallel().forEach(line -> {
             int row = line / tile.rows() * rows + tile.top() + line % tile.rows();

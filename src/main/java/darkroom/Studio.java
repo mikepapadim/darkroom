@@ -236,9 +236,12 @@ public class Studio {
     public Multi<News> enlarge(Larger order) {
         Print.Made made;
         try {
-            made = Print.made(GALLERY.resolve(order.from() != null && named(order.from()) ? order.from() : ""));
+            if (order.from() == null || !named(order.from())) {
+                throw new IOException("not a picture");
+            }
+            made = Print.made(GALLERY.resolve(order.from()));
         } catch (IOException e) {
-            return Multi.createFrom().item(problem("This picture is no longer in the gallery."));
+            return Multi.createFrom().item(problem("This picture is not in the gallery."));
         }
         if (!ENLARGES) {
             return Multi.createFrom().item(problem("Enlarging needs a GPU of NVIDIA."));

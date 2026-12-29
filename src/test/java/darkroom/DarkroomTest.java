@@ -70,6 +70,14 @@ class DarkroomTest {
         assertFalse(Enlargement.fits(2048, 2048, 4));
     }
 
+    /** What happens to a tile must not happen to the picture, also if one tile covers all of it. */
+    @Test
+    void tilesAreCopies() {
+        var picture = new float[3 * 16 * 32];
+        Enlargement.cut(picture, 3, 16, 32, new Enlargement.Tile(0, 0, 16, 32))[5] = 1;
+        assertEquals(0, picture[5]);
+    }
+
     /** Tiles of one size cover the picture and overlap; where they do, they make one even picture again. */
     @Test
     void tilesCoverThePicture() {

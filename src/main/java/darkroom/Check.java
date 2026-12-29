@@ -102,6 +102,9 @@ final class Check {
                 case "enlarge" -> { // from 256 x 384 to 512 x 768, against check/ref/enlarge.py
                     int rows = 512, cols = 768;
                     float[] large = numbers("enlarge/large.bin");
+                    for (int i = 0; i < large.length; i++) {
+                        large[i] = 2 * large[i] - 1;
+                    }
                     long began = System.nanoTime();
                     float[] points = new Scanner(Files.SCANNER.path()).scan(new float[][] {large}, rows, cols)[0];
                     float[] scaled = points.clone();
@@ -136,6 +139,10 @@ final class Check {
                     float[] end = numbers("enlarge/pixels.bin");
                     Enlargement.colour(end, plain, rows, cols);
                     compare("colours", end, numbers("enlarge/end.bin"), 0, end.length);
+                    float[] whole = Enlargement.colours(new Enlargement(Files.ENLARGER.path(), Files.SCANNER.path())
+                            .enlarge(javax.imageio.ImageIO.read(NUMBERS.resolve("enlarge/small.png").toFile()), 2, (_, _) -> {
+                            }));
+                    compare("the whole way", whole, numbers("enlarge/end.bin"), 0, whole.length);
                 }
                 case "enlarge-picture" -> { // a whole picture, as the app would make it: -Din, -Dtimes, -Dout, -Druns; with -Djitnn.profile=true, also the time of each operation
                     var image = javax.imageio.ImageIO.read(new java.io.File(System.getProperty("in")));

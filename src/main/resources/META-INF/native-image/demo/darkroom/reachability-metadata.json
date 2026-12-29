@@ -3,7 +3,11 @@
  "reflection": [
   {
    "type": "com.qxotic.jinfer.models.qwen35.Qwen35$State",
-   "fields": [{"name": "residual"}]
+   "fields": [
+    {
+     "name": "residual"
+    }
+   ]
   },
   {
    "type": "ai.beestream.jitnn.kernels.AttentionGatherKernels"
@@ -4465,6 +4469,140 @@
      "parameterTypes": []
     }
    ]
+  },
+  {
+   "type": "darkroom.EnlargerLayer"
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.EnlargerLayer",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.EnlargerLayer",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.EnlargerLayer",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.EnlargerLayer",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.EnlargerLayer",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.EnlargerLayer",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Kernels",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "darkroom.Nearby"
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Nearby",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
   }
  ],
  "resources": [
@@ -4502,6 +4640,12 @@
   },
   {
    "bundle": "sun.awt.resources.awt"
+  },
+  {
+   "glob": "darkroom/EnlargerLayer.class"
+  },
+  {
+   "glob": "darkroom/Nearby.class"
   }
  ],
  "foreign": {
