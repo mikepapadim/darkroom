@@ -72,14 +72,15 @@ public class Studio {
      * @param count  how many drafts to make, with seeds that follow each other
      * @param painter "moss" for MOSS-Image, anything else for FLUX.2; only FLUX.2 can change or enlarge a picture, also those of MOSS-Image
      * @param id     any text that is new for each order, to stop it by
+     * @param sketch whether this is only a small picture for the page, which is not kept in the gallery. Its id can be the from of a larger print
      * @param to     another picture of the same size, to paint the ones between it and the earlier one, as in {@link Morph}
      * @param mask   the part of the earlier picture to paint anew, as in {@link Repaint}; the rest stays as it is. Without words, what is there goes away
      */
-    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, String id, String mask, String to) {
+    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, String id, String mask, String to, Boolean sketch) {
     }
 
     /** What the thread of the GPU does for an order. */
-    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, boolean moss, String id, float[] share, String to, Repaint.Window window) {
+    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, boolean moss, String id, float[] share, String to, Repaint.Window window, boolean sketch) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -161,29 +162,31 @@ public class Studio {
         boolean larger = Boolean.TRUE.equals(order.larger());
         String words = order.prompt() == null ? "" : order.prompt().strip();
         int size = Math.clamp(order.size() == null ? 1024 : order.size(), 256, 1024) / 256 * 256;
-        Frame frame = Frame.of(size, order.shape());
+        boolean sketch = Boolean.TRUE.equals(order.sketch()) && order.id() != null && order.from() == null;
+        Frame frame = Frame.of(sketch ? SKETCH : size, order.shape());
+        Sketch sketched = order.from() == null ? null : sketches.get(order.from());
         Frame before = null;
         float[] earlier;
         try {
-            earlier = order.from() == null ? null : patches(order.from());
+            earlier = order.from() == null ? null : sketched != null ? sketched.patches() : patches(order.from());
             if (earlier != null) {
-                before = Print.made(GALLERY.resolve(order.from())).frame();
+                before = sketched != null ? sketched.frame() : Print.made(GALLERY.resolve(order.from())).frame();
                 frame = larger ? before.large() : before;
             }
             if (larger && earlier != null && words.isEmpty()) {
-                words = java.nio.file.Files.readString(wordsOf(order.from()));
+                words = sketched != null ? sketched.words() : java.nio.file.Files.readString(wordsOf(order.from()));
             }
         } catch (IOException e) {
             return Multi.createFrom().item(problem("This picture cannot be changed: Darkroom no longer has its patches."));
         }
-        float[] share = order.mask() == null || earlier == null || larger ? null : Repaint.share(order.mask(), frame);
+        float[] share = order.mask() == null || earlier == null || larger || sketched != null ? null : Repaint.share(order.mask(), frame);
         if (order.mask() != null && share == null) {
             return Multi.createFrom().item(problem("Mark the part of the picture that is to be painted again."));
         }
         if (share != null && words.isEmpty()) {
             words = Repaint.NOTHING;
         }
-        if (order.to() != null) {
+        if (order.to() != null && sketched == null) {
             try {
                 if (earlier == null || order.to().equals(order.from()) || !Print.made(GALLERY.resolve(named(order.to()) ? order.to() : "")).frame().equals(before) || patches(order.to()).length != earlier.length) {
                     return Multi.createFrom().item(problem("A film needs two different pictures of the same size and shape."));
@@ -195,9 +198,9 @@ public class Studio {
         }
         String prompt = words;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
-        boolean moss = "moss".equals(order.painter()) && earlier == null;
+        boolean moss = "moss".equals(order.painter()) && earlier == null && !sketch;
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
-        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id(), share, order.to(), share == null ? null : Repaint.window(share, frame));
+        var job = new Job(prompt, earlier, before, sketched != null ? null : order.from(), larger, frame, seed, earlier == null && !sketch ? count : 1, moss, order.id(), share, sketched != null ? null : order.to(), share == null ? null : Repaint.window(share, frame), sketch);
         if (closing.get()) {
             return Multi.createFrom().item(problem("Darkroom is closing."));
         }
@@ -263,6 +266,20 @@ public class Studio {
     /** Words that the page expects to be ordered soon. */
     public record Soon(String prompt) {
     }
+
+    /** The side of a sketch: small enough to follow the typing. */
+    private static final int SKETCH = 256;
+
+    private record Sketch(float[] patches, Frame frame, String words) {
+    }
+
+    /** The last few sketches by their order, for a larger print of one. */
+    private final Map<String, Sketch> sketches = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Sketch> eldest) {
+            return size() > 8;
+        }
+    });
 
     private final AtomicBoolean ahead = new AtomicBoolean();
 
@@ -700,6 +717,11 @@ public class Studio {
         developer.develop(painted, job.frame().rows(), job.frame().cols(), (draft, pixels) -> {
             long seed = job.seed() + draft;
             BufferedImage image = Print.image(pixels, job.frame());
+            if (job.sketch()) {
+                sketches.put(job.id(), new Sketch(painted[draft], job.frame(), job.prompt()));
+                tell.accept(new News("Done", STEPS, since(start), inline(image), null, seed, null, draft));
+                return;
+            }
             if (job.share() != null) {
                 image = Repaint.join(javax.imageio.ImageIO.read(GALLERY.resolve(job.from()).toFile()), image, job.share(), job.frame());
             }

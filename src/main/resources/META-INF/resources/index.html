@@ -30,6 +30,7 @@
     #seed { width: 108px; background: var(--panel); padding: 0 14px; border-radius: 14px; } ::placeholder { color: #8f7f79; }
     #go { background: var(--red); color: #1b0502; font-weight: 800; font-size: 17px; padding: 16px; border-radius: 16px; transition: background .2s; } #go:hover:enabled { background: #ff6a52; }
     #stop { background: var(--raised); font-weight: 800; font-size: 17px; padding: 16px; border-radius: 16px; box-shadow: inset 0 0 0 2px var(--red); } #stop:hover:enabled { background: #3a2a25; } #go[hidden], #stop[hidden] { display: none; }
+    #livebox { display: flex; gap: 10px; align-items: center; font-size: 14px; font-weight: 600; cursor: pointer; padding: 0 4px; } #livebox input { accent-color: var(--red); width: 18px; height: 18px; margin: 0; } #livebox span { color: var(--dim); font-weight: 400; }
     #ideas { display: flex; flex-wrap: wrap; gap: 7px; } #ideas button { background: var(--panel); font-size: 14px; padding: 8px 13px; border-radius: 99px; color: #dccfca; }
     #stage { grid-area: stage; display: flex; flex-direction: column; gap: 14px; align-items: center; }
     #paper { position: relative; width: min(100%, calc((100dvh - 326px) * var(--shape, 1))); min-width: min(100%, 340px * var(--shape, 1)); aspect-ratio: var(--shape, 1); }
@@ -97,6 +98,7 @@
             <input id="seed" inputmode="numeric" placeholder="Any seed" aria-label="Seed: the same number gives the same picture" title="The same seed and words give the same picture">
         </div>
         <button id="go" title="Ctrl + Enter">Make the picture</button><button id="stop" title="Esc" hidden>Stop</button>
+        <label id="livebox"><input id="live" type="checkbox"><div>Sketch while I type <span>small and quick, by FLUX.2</span></div></label>
         <div id="ideas"></div>
     </section>
     <section id="stage">
@@ -405,10 +407,35 @@
         clearTimeout(pause);
         pause = setTimeout(() => {
             const prompt = $('prompt').value.trim();
+            if ($('live').checked) { sketch(); return; }
             if (prompt.length < 12 || prompt === read || $('go').disabled || chosen('painter') !== 'flux') return;
             read = prompt; fetch('api/read', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt})}).catch(() => {});
-        }, 1200);
+        }, $('live').checked ? 600 : 1200);
     }
+    // a small picture that follows the words. The seed stays, so that it changes only as much as they do
+    let sketching = null, sketched = '', kept = null;
+    function halt() { if (sketching) { fetch('api/stop/' + sketching, {method: 'POST'}); sketching = null; work(null); } }
+    async function sketch() {
+        const prompt = $('prompt').value.trim(), typed = $('seed').value.trim(), what = [prompt, typed, chosen('shape')].join('|');
+        if (!$('live').checked || $('go').disabled || $('prompt').readOnly || prompt.length < 4 || what === sketched) return;
+        halt(); sketched = what; kept ??= Math.floor(Math.random() * 1e6);
+        const id = sketching = 'sketch-' + Date.now(), seed = /^\d+$/.test(typed) ? +typed : kept, mine = () => sketching === id;
+        try {
+            const answer = await fetch('api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt, seed, shape: chosen('shape'), sketch: true, id})});
+            await lines(answer, news => {
+                if (!mine()) return;
+                if (news.problem) throw new Error(news.problem);
+                work({'Reading your words': 's-read', 'Painting': 's-paint', 'Developing': 's-develop'}[news.stage] || null);
+                if (news.stage !== 'Done') return;
+                lay(0); pair(null); tell(null); pick(null); changeable(null); shown = null; show($('sharp'), news.preview, false);
+                const large = Object.assign(document.createElement('button'), {className: 'main', textContent: 'Print it large', onclick: () => { if (!$('go').disabled) make({from: id, larger: true, prompt, seed, picture: news.preview}); }});
+                $('status').replaceChildren('Sketch, ' + news.seconds + ' s', large);
+            });
+        } catch (e) { if (mine()) $('status').textContent = e.message; }
+        if (mine()) { sketching = null; work(null); }
+    }
+    $('live').onchange = () => { if ($('live').checked) { sketched = ''; line(false); sketch(); } else { halt(); line(chosen('painter') === 'moss'); } };
+    $('seed').addEventListener('input', () => { if ($('live').checked) soon(); }); $('shape').addEventListener('change', () => { if ($('live').checked) sketch(); });
     $('prompt').addEventListener('input', soon);
     // the line on the right shows who works for this picture: MOSS-Image has its words read on the CPU
     function line(moss) {
@@ -431,13 +458,14 @@
     let order = null;
     $('stop').onclick = () => { $('stop').disabled = true; $('stop').textContent = 'Stopping'; fetch('api/stop/' + order.id, {method: 'POST'}); };
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('table').open && !document.fullscreenElement && !$('stop').hidden && !$('stop').disabled) $('stop').click(); });
-    async function make(wanted) {
+    async function make({picture, ...wanted}) {
+        halt();
         order = {...wanted, id: Date.now() + '-' + Math.random().toString(36).slice(2)};
         const keys = document.activeElement === $('go'), small = little;
         $('go').hidden = true; $('stop').hidden = $('stop').disabled = false; $('stop').textContent = 'Stop'; if (keys) $('stop').focus();
         const began = performance.now(); let now = 'Starting'; line(order.painter === 'moss');
         $('go').disabled = $('describe').disabled = true;
-        const earlier = order.from && 'api/picture/' + order.from; pair(null); brush(false); pick(null); $('mark').disabled = true; tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
+        const earlier = picture || order.from && 'api/picture/' + order.from; pair(null); brush(false); pick(null); $('mark').disabled = true; tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
         if (!earlier) for (const img of [$('rough'), $('sharp')]) img.classList.remove('on'); // a change starts from the picture you see
         rest('s-read', 's-paint', 's-develop'); $('paper').classList.remove('wet'); document.body.classList.add('working'); progress(-1);
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
@@ -472,7 +500,7 @@
         } catch (e) {
             clearInterval(clock);
             $('status').textContent = e.message; lay(0); $('paper').classList.remove('wet');
-            if (earlier) { open(order.from, true, small); $('status').prepend(e.message); } else { $('rough').classList.remove('on'); wall(); }
+            if (picture) { show($('sharp'), picture, false); sketched = ''; } else if (earlier) { open(order.from, true, small); $('status').prepend(e.message); } else { $('rough').classList.remove('on'); wall(); }
         }
         const back = document.activeElement === $('stop'); $('stop').hidden = true; $('go').hidden = false;
         work(null); line(chosen('painter') === 'moss'); document.body.classList.remove('working');
