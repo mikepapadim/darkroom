@@ -206,7 +206,7 @@ shapes, drafts, a change and a large print.
 
 - `./run.sh leyden` starts Darkroom once more after a build, to learn what it loads. It needs JDK 25 or newer, and learns again when the JDK changes. It does not work on Windows so far.
 - `./run.sh native` works on Linux only so far. It needs GraalVM 25.0.4 or newer in `GRAALVM_HOME`, gcc, and about 5 GB of memory for a build of a minute on 24 cores. To take the program elsewhere, copy
-  `target/darkroom-1.0.0-runner` with the `.so` files beside it. The driver, the CUDA toolkit and cuDNN are still needed there.
+  `target/darkroom-0.1.0-runner` with the `.so` files beside it. The driver, the CUDA toolkit and cuDNN are still needed there.
 
 ## Try
 
