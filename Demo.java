@@ -32,6 +32,7 @@
 //SOURCES src/main/java/darkroom/PromptReader.java
 //SOURCES src/main/java/darkroom/Studio.java
 //SOURCES src/main/java/darkroom/Weights.java
+//SOURCES src/main/java/darkroom/Windows.java
 //SOURCES src/main/java/darkroom/Writer.java
 //SOURCES src/main/java/darkroom/Main.java
 //FILES application.properties=src/main/resources/application.properties

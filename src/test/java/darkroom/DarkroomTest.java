@@ -123,6 +123,16 @@ class DarkroomTest {
     }
 
     @Test
+    void findsTheNewestCudnnForTheToolkit(@TempDir Path installed) throws Exception {
+        for (String folder : new String[] {"v8.9/bin/13.0/x64", "v9.3/bin/13.0/x64", "v9.29/bin/12.9/x64", "v9.29/bin/13.5/x64", "v9.29/bin/13.5/arm64"}) {
+            Files.createFile(Files.createDirectories(installed.resolve(folder)).resolve("cudnn64_9.dll"));
+        }
+        assertEquals(installed.resolve("v9.29/bin/13.5/x64").toString(), Windows.cudnn(installed, "13"));
+        assertEquals(installed.resolve("v9.29/bin/12.9/x64").toString(), Windows.cudnn(installed, "12"));
+        assertEquals("", Windows.cudnn(installed.resolve("none"), "13"));
+    }
+
+    @Test
     void onlyTakesNamesOfPictures() {
         assertTrue(Studio.named("1798137014535-4.png"));
         assertFalse(Studio.named("../1798137014535-4.png"));
