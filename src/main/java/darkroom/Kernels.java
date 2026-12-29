@@ -262,15 +262,15 @@ final class Kernels {
         }
     }
 
-    static void joined(KernelContext context, HalfFloatArray x, HalfFloatArray y, int total, int first) {
-        int i = context.globalIdx;
+    static void joined(KernelContext kc, HalfFloatArray x, HalfFloatArray y, int total, int first) {
+        int i = kc.globalIdx;
         if (i < total) {
             y.set(first + i, x.get(i));
         }
     }
 
-    static void besidePart(KernelContext context, HalfFloatArray seen, HalfFloatArray gated, FloatArray y, int total, int width, int seenCols, int first) {
-        int i = context.globalIdx;
+    static void besidePart(KernelContext kc, HalfFloatArray seen, HalfFloatArray gated, FloatArray y, int total, int width, int seenCols, int first) {
+        int i = kc.globalIdx;
         if (i < total) {
             int row = i / width;
             int col = i % width;
