@@ -14,7 +14,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.function.DoubleConsumer;
 
-/** What is downloaded once: 5.3 GB of networks, 2.7 GB for the writer when it is first asked, 10.1 GB for the second painter when it is first chosen, and 2.4 GB for the enlarger. Every file is pinned by its SHA-256. */
+/** What is downloaded once: 5.3 GB of networks, 2.7 GB for the writer when it is first asked, 10.1 GB for MOSS-Image and 6.2 GB for FLUX.3 when they are first chosen, and 2.4 GB for the enlarger. Every file is pinned by its SHA-256. */
 enum Files {
 
     PAINTER("flux-2-klein-4b-Q4_K_M.gguf", "https://huggingface.co/unsloth/FLUX.2-klein-4B-GGUF/resolve/a09d5bb51ac4000ccd9643d10e9db3ed14200508/flux-2-klein-4b-Q4_K_M.gguf", 2_604_311_104L,
@@ -45,7 +45,7 @@ enum Files {
     /** What a picture needs. */
     static final java.util.List<Files> TO_PAINT = java.util.List.of(PAINTER, DEVELOPER, TOKENIZER, READER);
 
-    /** What the second painter needs besides the {@link #DEVELOPER}. */
+    /** What MOSS-Image needs besides the {@link #DEVELOPER}. */
     static final java.util.List<Files> TO_PAINT_WITH_MOSS = java.util.List.of(MOSS, MOSS_STEPS, MOSS_READER);
 
     /** What FLUX.3 needs besides the {@link #DEVELOPER} and the {@link #TOKENIZER}, which it has in common with FLUX.2. */

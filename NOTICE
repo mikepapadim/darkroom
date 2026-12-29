@@ -13,6 +13,13 @@ MOSS-Image-SFT, OpenMOSS Team, Apache License 2.0; GGUF version by Unsloth. The 
 MOSS-Image-SFT 4 steps (LoRA), akhaliq, Apache License 2.0
 Qwen3.5 9B, Alibaba Cloud, Apache License 2.0; GGUF version by Unsloth
 
+FLUX.3 Image klein, GGUF version by Unsloth, only if you choose it and agree to its licence. The order of its layers in Flux3Painter.java follows diffusers (Black Forest
+Labs and The HuggingFace Team, Apache License 2.0). Darkroom does not contain or pass on this model; it is downloaded from Unsloth's page:
+  This FLUX Model is licensed by Black Forest Labs Inc. under the FLUX Kommunity License. Copyright Black Forest Labs Inc. IN NO EVENT SHALL BLACK FOREST LABS INC. BE
+  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH USE OF THIS MODEL.
+  https://huggingface.co/unsloth/flux-3-image-klein/blob/main/LICENSE.md
+Qwen3-VL 4B Instruct, Alibaba Cloud, Apache License 2.0; GGUF version by Unsloth
+
 Kandinsky ImageSR 2.0 Flash, Kandinsky Lab, MIT License; GGUF version by the same. The order of its layers in Enlarger.java and the way a whole picture is
 enlarged in Enlargement.java follow the publishers' code
 Autoencoder of FLUX.1 [schnell], Black Forest Labs, Apache License 2.0
