@@ -342,9 +342,10 @@ public class Studio {
     /**
      * @param changeable whether its patches are there, so that it can be changed
      * @param small      whether a larger print of it can be made
+     * @param from       the picture it was made from, if any
      * @param liked      whether it is one of the favourites
      */
-    public record Picture(String name, boolean changeable, boolean small, String words, int width, int height, boolean liked) {
+    public record Picture(String name, boolean changeable, boolean small, String words, int width, int height, String from, boolean liked) {
 
         private static final Map<String, Story> KNOWN = new ConcurrentHashMap<>(); // a picture never changes
 
@@ -360,7 +361,7 @@ public class Studio {
                 }
             }
             return new Picture(name, changeable, changeable && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < Frame.of(1024, "wide").patches() * Painter.CHANNELS * 4L,
-                    story.words(), story.width(), story.height(), liked);
+                    story.words(), story.width(), story.height(), story.from(), liked);
         }
     }
 

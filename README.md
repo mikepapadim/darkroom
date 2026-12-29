@@ -108,6 +108,15 @@ Click an earlier picture to see its words. "Use again" puts back its words, seed
 computer it was tried on. A changed picture leads back to the one before it. All of this is in the PNG itself, along with the
 [IPTC mark](https://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia) that tells other programs that a trained model made it.
 
+## All your pictures
+
+"All pictures", or the G key, puts them on one table. Search looks in the words of a picture and of those it was made from, and a star keeps your favourites. The
+left and right arrow keys go through the pictures, one by one.
+
+![A table of pictures, on a wide screen and on a phone](media/gallery.jpg)
+
+Small copies and the list of favourites are kept beside the pictures, in `small` and `favourites.txt`.
+
 ## Describe it for me
 
 Type a few words, press the button, and a language model (Qwen3.5 4B) writes the description while you watch. It runs in jinfer on the CPU, so the GPU stays

@@ -56,9 +56,9 @@
     /* all pictures on one table */
     #all { background: none; color: #ffb39f; font-weight: 600; font-size: 14px; padding: 2px 8px; margin-top: auto; } #all:hover { color: #fff; } #all[hidden] { display: none; } #all + #wall { margin-top: -6px; }
     #table { width: min(1240px, calc(100vw - 32px)); height: calc(100dvh - 48px); max-width: none; max-height: none; border: 0; border-radius: 24px; padding: 0; background: var(--ground); color: var(--text); box-shadow: 0 0 0 1px #ffffff14, 0 30px 90px #000c; } #table::backdrop { background: #0b0807d9; }
-    #table[open] { display: flex; flex-direction: column; } #bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; } #find { flex: 1 1 200px; background: var(--panel); padding: 11px 16px; font-size: 16px; } #bar button { padding: 0 16px; min-height: 44px; font-weight: 600; } #bar button[aria-pressed=true] { background: var(--red); color: #1b0502; }
-    #grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 42vw), 1fr)); gap: 10px; align-content: start; padding: 4px 16px 20px; } #none { grid-column: 1 / -1; text-align: center; color: var(--dim); padding: 60px 0; }
-    .card { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel); } .card[hidden] { display: none; } .card > button { position: absolute; inset: 0; width: 100%; padding: 0; border-radius: 14px; } .card > button:focus-visible { outline-offset: -3px; } .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    #table[open] { display: flex; flex-direction: column; } #bar { display: flex; gap: 8px; padding: 16px; } #find { flex: 1; background: var(--panel); padding: 11px 16px; font-size: 16px; } #bar button { padding: 0 16px; min-height: 44px; font-weight: 600; } #bar button[aria-pressed=true] { background: var(--red); color: #1b0502; }
+    #grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 36vw), 1fr)); gap: 10px; align-content: start; padding: 4px 16px 20px; } #none { grid-column: 1 / -1; text-align: center; color: var(--dim); padding: 60px 0; }
+    .card { position: relative; padding-bottom: 100%; border-radius: 14px; overflow: hidden; background: var(--panel); } .card[hidden] { display: none; } .card > button { position: absolute; inset: 0; width: 100%; padding: 0; border-radius: 14px; } .card > button:focus-visible { outline-offset: -3px; } .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .card span { position: absolute; inset: auto 0 0; padding: 34px 12px 10px; font-size: 13px; line-height: 1.35; text-align: left; background: linear-gradient(transparent, #000c); opacity: 0; transition: opacity .2s; max-height: 100%; overflow: hidden; } .card > button:hover span, .card > button:focus-visible span { opacity: 1; }
     .card > .star { inset: 6px 6px auto auto; width: 40px; height: 40px; border-radius: 99px; background: #0b080799; font-size: 19px; line-height: 1; color: #fff; opacity: 0; } .card:hover .star, .star:focus-visible, .card > .star[aria-pressed=true] { opacity: 1; } .card > .star[aria-pressed=true] { color: var(--red); } @media (hover: none) { .card > .star { opacity: 1; } }
     #wall.pick button { opacity: 1; box-shadow: 0 0 0 2px var(--red); } #wall.pick button:disabled { opacity: .15; box-shadow: none; }
@@ -283,13 +283,19 @@
         }));
         if (!$('sharp').src && !$('go').disabled && $('sheet').hidden) $('wall').firstChild?.click();
     }
+    // a changed picture is found by the words of the ones before it too
+    function began(picture) {
+        let words = ''; const byName = new Map(known.map(p => [p.name, p]));
+        for (let p = picture, i = 0; p && i < 50; p = byName.get(p.from), i++) words += p.words + ' ';
+        return words;
+    }
     // the table with all pictures: search, favourites, and one click to see one large
     let known = [];
     function table() {
         if ($('table').open) return;
         $('grid').replaceChildren(...known.map(picture => {
             const card = document.createElement('div'), b = document.createElement('button'), i = new Image(), words = document.createElement('span'), star = document.createElement('button');
-            card.className = 'card'; card.words = picture.words.toLowerCase(); card.picture = picture;
+            card.className = 'card'; card.words = began(picture).toLowerCase(); card.picture = picture;
             i.src = 'api/small/' + picture.name; i.loading = 'lazy'; i.alt = ''; words.textContent = picture.words || 'No words'; b.append(i, words);
             b.onclick = () => { $('table').close(); look(picture); };
             const mark = () => { star.textContent = picture.liked ? '\u2605' : '\u2606'; star.ariaPressed = picture.liked; star.ariaLabel = 'Favourite: ' + picture.words; };
