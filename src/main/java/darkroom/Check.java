@@ -22,7 +22,7 @@ final class Check {
             long start = System.nanoTime();
             switch (part) {
                 case "text" -> {
-                    var reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+                    var reader = new PromptReader(PromptReader.Kind.QWEN3, Files.READER.path(), Files.TOKENIZER.path());
                     String prompt = "A red fox standing in heavy rain on a mossy forest path at dusk";
                     String ids = String.join(" ", java.util.Arrays.stream(reader.numbers(prompt)).mapToObj(String::valueOf).toList());
                     System.out.println("same words: " + ids.equals(java.nio.file.Files.readString(NUMBERS.resolve("ids.txt")).strip()));
@@ -163,8 +163,49 @@ final class Check {
                         System.out.printf("%.1f s in all%n", (System.nanoTime() - began[0]) / 1e9);
                     }
                     long writing = System.nanoTime();
-                    Print.write(large, Path.of(System.getProperty("out")), "", 0, Print.FLUX);
+                    Print.write(large, Path.of(System.getProperty("out")), "", 0, Artist.FLUX_2.network);
                     System.out.printf("%.2f s to write it%n", (System.nanoTime() - writing) / 1e9);
+                }
+                case "flux3-text" -> {
+                    var reader = new PromptReader(PromptReader.Kind.QWEN3_VL, Files.FLUX_3_READER.path(), Files.TOKENIZER.path());
+                    String prompt = "A red fox standing in heavy rain on a mossy forest path at dusk";
+                    String ids = String.join(" ", java.util.Arrays.stream(reader.numbers(prompt)).mapToObj(String::valueOf).toList());
+                    System.out.println("same words: " + ids.equals(java.nio.file.Files.readString(NUMBERS.resolve("flux3/ids.txt")).strip()));
+                    float[] mine = reader.read(prompt).toFloatArray();
+                    float[] theirs = numbers("flux3/prompt.bin");
+                    int words = reader.numbers(prompt).length * Flux3Painter.THOUGHTS;
+                    compare("prompt, words", mine, theirs, 0, words);
+                    compare("prompt, padding", mine, theirs, words, mine.length);
+                    reader.release();
+                    ai.beestream.jitnn.JitnnRuntime.reset();
+                }
+                case "flux3-paint", "flux3-change" -> {
+                    var painter = new Flux3Painter(Files.FLUX_3.path());
+                    float[] words = numbers("flux3/prompt.bin");
+                    Tensor prompt = Tensor.persistent(Tensor.of(words, 1, words.length / Flux3Painter.THOUGHTS, Flux3Painter.THOUGHTS));
+                    float[] levels = Flux3Painter.levels(4);
+                    System.out.println("levels " + java.util.Arrays.toString(levels));
+                    float[] x = numbers("flux3/noise.bin");
+                    if (part.equals("flux3-change")) {
+                        Tensor earlier = Tensor.of(numbers("flux3/clean.bin"), 1, SIDE * SIDE, 128);
+                        float[] way = painter.look(Tensor.of(x, 1, SIDE * SIDE, 128), SQUARE, earlier, SQUARE, prompt, levels[0], levels[1]).toFloatArray();
+                        compare("first look, with an earlier picture", way, numbers("flux3/change.bin"), 0, way.length);
+                    } else {
+                        for (int step = 0; step < 4; step++) {
+                            long began = System.nanoTime();
+                            float[] way = painter.look(Tensor.of(x, 1, SIDE * SIDE, 128), SQUARE, null, null, prompt, levels[step], levels[step + 1]).toFloatArray();
+                            System.out.printf("step %d: %.0f ms%n", step + 1, (System.nanoTime() - began) / 1e6);
+                            if (step == 0) {
+                                compare("first look", way, numbers("flux3/look.bin"), 0, way.length);
+                            }
+                            for (int i = 0; i < x.length; i++) {
+                                x[i] += (levels[step + 1] - levels[step]) * way[i];
+                            }
+                        }
+                        compare("clean picture", x, numbers("flux3/clean.bin"), 0, x.length);
+                    }
+                    painter.release();
+                    ai.beestream.jitnn.JitnnRuntime.reset();
                 }
                 case "moss-text" -> {
                     var reader = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf"));

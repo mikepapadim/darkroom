@@ -1,6 +1,6 @@
 #!/bin/bash
 # Compares the Java networks with the reference numbers. On the CPU, unless BACKEND=tornado.
-# usage: check.sh text look change wide paint develop moss-text moss-look moss-paint
+# usage: check.sh text look change wide paint develop moss-text moss-look moss-paint flux3-text flux3-paint flux3-change
 # Before the first time:
 #   ./mvnw compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 #   check/refenv: a Python environment with diffusers, transformers, gguf and accelerate

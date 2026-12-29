@@ -51,8 +51,8 @@ leyden)
     ;;
 native)
     [ $device = cuda ] || { echo "The native image is only for Linux so far. On a Mac, use ./run.sh or ./run.sh leyden" >&2; exit 1; }
-    build target/darkroom-1.0.0-runner -Dnative
-    exec target/darkroom-1.0.0-runner -Djitnn.backend=tornado -Djitnn.device=cuda ${JAVA_OPTS:-}
+    build target/darkroom-0.1.0-runner -Dnative
+    exec target/darkroom-0.1.0-runner -Djitnn.backend=tornado -Djitnn.device=cuda ${JAVA_OPTS:-}
     ;;
 *)
     sed -n '2,5s/^# *//p' "$0" >&2

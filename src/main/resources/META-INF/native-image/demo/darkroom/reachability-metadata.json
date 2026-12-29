@@ -4471,6 +4471,57 @@
    ]
   },
   {
+   "type": "darkroom.Flux3Layer"
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Flux3Layer",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Flux3Layer",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Flux3Layer",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task10"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
    "type": "darkroom.EnlargerLayer"
   },
   {
@@ -4643,6 +4694,9 @@
   },
   {
    "glob": "darkroom/EnlargerLayer.class"
+  },
+  {
+   "glob": "darkroom/Flux3Layer.class"
   },
   {
    "glob": "darkroom/Nearby.class"

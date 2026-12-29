@@ -41,12 +41,12 @@ class DarkroomTest {
     @Test
     void fileSaysWhereItComesFrom(@TempDir Path folder) throws Exception {
         Path file = folder.resolve("a.png");
-        Print.write(new BufferedImage(336, 192, BufferedImage.TYPE_INT_RGB), file, "A fox, naïve", 7, Print.MOSS);
+        Print.write(new BufferedImage(336, 192, BufferedImage.TYPE_INT_RGB), file, "A fox, naïve", 7, Artist.MOSS.network);
         String bytes = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
         assertTrue(bytes.contains("AI-generated image") && bytes.contains("A fox, naïve"));
         assertTrue(bytes.contains("digitalsourcetype/trainedAlgorithmicMedia"));
         assertEquals(336, ImageIO.read(file.toFile()).getWidth());
-        assertEquals(new Print.Made("A fox, naïve", 7, Frame.of(256, "wide"), true), Print.made(file));
+        assertEquals(new Print.Made("A fox, naïve", 7, Frame.of(256, "wide"), Artist.MOSS), Print.made(file));
     }
 
     /** Pixels in several strips, with every kind of row: smooth, random, and alike. */
@@ -149,10 +149,10 @@ class DarkroomTest {
     @Test
     void knowsThePictureBefore() {
         var small = new Frame(32, 32);
-        assertEquals(new Studio.Story("A fox (red)", 7, 512, 512, null, false, true), Studio.Story.of(new Print.Made("A fox (red)", 7, small, true)));
-        assertEquals(new Studio.Story("Make it\nwinter", 7, 512, 512, "1-4.png", false, false), Studio.Story.of(new Print.Made("Make it\nwinter (a change of 1-4.png)", 7, small, false)));
-        assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (a larger print of 1-4.png)", 7, small, false)).from());
-        assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (an enlargement of 1-4.png)", 7, small, false)).from());
+        assertEquals(new Studio.Story("A fox (red)", 7, 512, 512, null, false, "moss"), Studio.Story.of(new Print.Made("A fox (red)", 7, small, Artist.MOSS)));
+        assertEquals(new Studio.Story("Make it\nwinter", 7, 512, 512, "1-4.png", false, "flux"), Studio.Story.of(new Print.Made("Make it\nwinter (a change of 1-4.png)", 7, small, Artist.FLUX_2)));
+        assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (a larger print of 1-4.png)", 7, small, Artist.FLUX_2)).from());
+        assertEquals("1-4.png", Studio.Story.of(new Print.Made("A fox (an enlargement of 1-4.png)", 7, small, Artist.FLUX_2)).from());
     }
 
     @Test

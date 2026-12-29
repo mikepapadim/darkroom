@@ -59,7 +59,7 @@
 <rect x="724" y="520" width="276" height="216" rx="10" fill="#ff6a4d22" stroke="#ff6a4d" stroke-width="2"/>
 <text x="738" y="548" fill="#f3e9e2" font-size="20" font-weight="700" text-anchor="start">Painter</text>
 <text x="738" y="574" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">FLUX.2 klein 4B, 25 layers</text>
-<text x="738" y="597" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">or MOSS-Image, 42 layers</text>
+<text x="738" y="597" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">or MOSS-Image, or FLUX.3</text>
 <text x="738" y="620" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">Looks at noise and words</text>
 <text x="738" y="643" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">and says where the clean</text>
 <text x="738" y="666" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">picture lies. For a change, it</text>
@@ -67,7 +67,7 @@
 <rect x="1040" y="520" width="250" height="170" rx="10" fill="#ff6a4d22" stroke="#ff6a4d" stroke-width="2"/>
 <text x="1054" y="548" fill="#f3e9e2" font-size="20" font-weight="700" text-anchor="start">Developer</text>
 <text x="1054" y="574" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">Decoder of FLUX.2, for</text>
-<text x="1054" y="597" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">both painters</text>
+<text x="1054" y="597" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">all painters</text>
 <text x="1054" y="620" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">Makes 16 x 16 pixels of</text>
 <text x="1054" y="643" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">the 128 numbers of each</text>
 <text x="1054" y="666" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">patch.</text>
@@ -97,6 +97,6 @@
 <text x="94" y="798" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">always, with FLUX.2</text>
 <line x1="312" y1="792" x2="362" y2="792" stroke="#f3e9e2" stroke-width="2.5" stroke-dasharray="7 5"/>
 <text x="374" y="798" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">only if you choose it</text>
-<text x="32" y="832" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">With MOSS-Image, its reader on the CPU takes the place of the reader on the GPU. Page, networks and gallery are one Java program.</text>
+<text x="32" y="832" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">With MOSS-Image, its reader on the CPU takes the place of the reader on the GPU. FLUX.3 brings a reader of its own, on the GPU.</text>
 <text x="32" y="858" fill="#dccdc4" font-size="17" font-weight="400" text-anchor="start">&quot;Enlarge&quot; brings three more networks afterwards, one after another on the GPU: FLUX.1 encoder, Kandinsky ImageSR 2B, FLUX.1 decoder.</text>
 </svg>

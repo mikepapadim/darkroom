@@ -139,7 +139,7 @@ final class EnlargerLayer {
 
     /** Layer norm, then scale and shift, for some places. */
     static void moved(Emitter e, FloatArray x, HalfFloatArray by, HalfFloatArray y, int places, int from, int first) {
-        e.task(Emitter.blocks1D(places, 128), (g, id) -> g.task(id, EnlargerLayer::moved, e.context(), x, by, y, places, WIDTH, from, first));
+        Kernels.moved(e, x, by, y, places, WIDTH, from, first, places, places, 1e-5f);
     }
 
     private static void product(Emitter e, HalfFloatArray x, Tensor weight, Room room, HalfFloatArray y, FloatArray bias, int places, int after) {
@@ -162,43 +162,6 @@ final class EnlargerLayer {
         int i = Kernels.one(kc, total);
         int block = i / 32 * 34;
         y.set(i, new HalfFloat(packed.getHalfFloat(block).getFloat32() * packed.get(block + 2 + i % 32)));
-    }
-
-    /** 128 threads share one place. */
-    static void moved(KernelContext kc, FloatArray x, HalfFloatArray by, HalfFloatArray y, int places, int width, int from, int first) {
-        float[] sums = kc.allocateFloatLocalArray(128);
-        int place = kc.groupIdx;
-        int thread = kc.localIdx;
-        if (place < places) {
-            int at = (from + place) * width;
-            float sum = 0;
-            for (int i = thread; i < width; i += 128) {
-                sum += x.get(at + i);
-            }
-            sums[thread] = sum;
-            kc.localBarrier();
-            float mean = 0;
-            for (int i = 0; i < 128; i++) {
-                mean += sums[i];
-            }
-            mean = mean / width;
-            kc.localBarrier();
-            float squares = 0;
-            for (int i = thread; i < width; i += 128) {
-                float d = x.get(at + i) - mean;
-                squares += d * d;
-            }
-            sums[thread] = squares;
-            kc.localBarrier();
-            float all = 0;
-            for (int i = 0; i < 128; i++) {
-                all += sums[i];
-            }
-            float spread = 1.0f / TornadoMath.sqrt(all / width + 1e-5f);
-            for (int i = thread; i < width; i += 128) {
-                y.set(place * width + i, new HalfFloat((x.get(at + i) - mean) * spread * (1 + by.get(first + width + i).getFloat32()) + by.get(first + i).getFloat32()));
-            }
-        }
     }
 
     /** Questions and keys, where they are: normalised, and turned by the place that they belong to. 64 threads share one head of one place, two neighbours each. */

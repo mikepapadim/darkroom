@@ -63,24 +63,37 @@ changes keep the shape.
 
 ![Wide: a whale of clear glass over a lake at sunrise. Tall: a person with a red umbrella in a rainy street at night](media/shapes.jpg)
 
-## Two painters
+## Three painters
 
-Choose who paints: FLUX.2 klein, or [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT), a newer network of 5 billion numbers from October 2026.
+Choose who paints: FLUX.2 klein, MOSS-Image or FLUX.3 klein.
+
+[MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) is a network of 5 billion numbers from October 2026.
 Its words are read by a language model of 9 billion numbers, Qwen3.5, and that one runs in jinfer on the CPU, so every picture is made by both processors: 0.6 to
 0.7 s of reading on the CPU for about 80 words, then the painting on the GPU.
 
 ![A fox beside a signpost that reads DARKROOM, a pocket watch, a cafe with a neon sign that reads JAVA and a board that reads FRESH COFFEE, and a whale of glass over a lake](media/moss.jpg)
 
-These four are from MOSS-Image, and not picked from many. It likes long descriptions. On the page, "Change it" and "Print it large" work on its pictures too: both painters think in the
-same patches, so FLUX.2 can go on where MOSS-Image stopped.
+These four are from MOSS-Image, and not picked from many. It likes long descriptions. On the page, "Change it" and "Print it large" work on its pictures too: all painters think in the
+same patches, so FLUX.2 can go on where another one stopped.
 
-| On an RTX 3070, networks loaded | FLUX.2 klein | MOSS-Image |
-|---|---|---|
-| 1024 x 1024 | 13.6 s | 18.2 to 20.5 s |
-| Four drafts of 512 x 512 | 23.7 to 24.0 s | 20.0 s |
-| Download | 5.3 GB | 10.1 GB more, when first chosen |
+[FLUX.3 Image klein](https://huggingface.co/unsloth/flux-3-image-klein-GGUF), from October 2026 too, has 5.6 billion numbers. It follows the words most closely:
 
-The 13.6 s and the 18.2 s are without the reading, since the words were read before. When you switch, the other painter leaves the memory, and the next picture takes a few seconds longer.
+![Six pictures by FLUX.2 above, and the same six descriptions by FLUX.3 below: a fisherman, a bakery, hands with a cup, a fox, a glass cube with a pyramid beside a sphere, and a night market](media/flux3.jpg)
+
+Above FLUX.2, below FLUX.3, one try each at 512 x 512. FLUX.2 wrote "BUTER", and put the pyramid on the sphere instead of the cube. The other pictures are a matter of taste;
+FLUX.2 has the stronger colours. FLUX.3 takes 8 steps instead of 4. It also does "Change it" when it is chosen, but a marked part, a large print and a film are always painted by FLUX.2.
+
+**FLUX.3 has a licence of its own**, the [FLUX Kommunity License](https://huggingface.co/unsloth/flux-3-image-klein/blob/67662613c10c92a1364cb3da8c6f7447977c7ce9/LICENSE.md), and Darkroom asks you to agree
+before it downloads the network. In short: it is free for non-commercial use, and for commercial use if you and your affiliates have less than 5 million US dollars of yearly revenue and filter or review the
+pictures. The word list of Darkroom is not enough for that. The licence itself decides, not this summary. FLUX.2 and MOSS-Image are under the Apache License 2.0. FLUX.3 needs an NVIDIA GPU, so it is not offered on a Mac.
+
+| On an RTX 3070, networks loaded | FLUX.2 klein | MOSS-Image | FLUX.3 klein |
+|---|---|---|---|
+| 1024 x 1024 | 13.6 s | 18.2 to 20.5 s | 19.8 s |
+| Four drafts of 512 x 512 | 23.7 to 24.0 s | 20.0 s | not measured |
+| Download | 5.3 GB | 10.1 GB more, when first chosen | 6.2 GB more, when first chosen |
+
+The 13.6 s and the 18.2 s are without the reading, since the words were read before; the 19.8 s, in the native image, are with 1.5 s of reading. When you switch, the other painter leaves the memory, and the next picture takes a few seconds longer.
 
 ## Change it
 
@@ -193,7 +206,7 @@ shapes, drafts, a change and a large print.
 
 - `./run.sh leyden` starts Darkroom once more after a build, to learn what it loads. It needs JDK 25 or newer, and learns again when the JDK changes. It does not work on Windows so far.
 - `./run.sh native` works on Linux only so far. It needs GraalVM 25.0.4 or newer in `GRAALVM_HOME`, gcc, and about 5 GB of memory for a build of a minute on 24 cores. To take the program elsewhere, copy
-  `target/darkroom-1.0.0-runner` with the `.so` files beside it. The driver, the CUDA toolkit and cuDNN are still needed there.
+  `target/darkroom-0.1.0-runner` with the `.so` files beside it. The driver, the CUDA toolkit and cuDNN are still needed there.
 
 ## Try
 
@@ -210,6 +223,8 @@ A picture is a grid of patches of 16 x 16 pixels, with 128 numbers each. It star
 2. [`Painter`](src/main/java/darkroom/Painter.java) is the transformer, with 25 layers. It looks at the noise and the words, and says where the
    clean picture lies. Four such steps are enough.
    For a change, it also sees the patches of the earlier picture, marked as from another time.
+   [`Flux3Painter`](src/main/java/darkroom/Flux3Painter.java) does the same with FLUX.3: words and picture have five layers each for themselves and 28 in common, and it is also told how
+   noisy the picture will be after the step. [`Artist`](src/main/java/darkroom/Artist.java) knows all painters and their readers.
 3. [`Preview`](src/main/java/darkroom/Preview.java) turns the patches into rough colours with one small matrix, for the red picture on the page.
 4. [`Developer`](src/main/java/darkroom/Developer.java) is the decoder, which makes the pixels. Its picture never
    leaves the GPU: [`Kernels`](src/main/java/darkroom/Kernels.java) has the group norm, written in Java with `KernelContext`, and cuDNN does the
@@ -316,6 +331,15 @@ fits beside a desktop that uses 1.2 GB. It took 32.2 s, and 26.9 s for the next 
 | A change | 93.5 s |
 | A description, on the CPU | 3.4 s, and 8.7 s while the GPU painted |
 
+FLUX.3 is compared with diffusers and the transformers library in [`check/ref/flux3.py`](check/ref/flux3.py), with the same 4-bit weights:
+
+| On an RTX 3070 | Cosine | Relative error |
+|---|---:|---:|
+| Words, after 32 layers | 1.000000 | 0.00000 |
+| First step | 0.999998 | 0.00190 |
+| Patches, after four steps | 0.999975 | 0.00702 |
+| First step of a change | 0.999999 | 0.00130 |
+
 With jitNN's own Metal kernels, a step of the painter took 39 s and developing 14 s. "Stop" waits for the step it is at, here up to 10 s, and longer for a change.
 
 ## Who works when, and where
@@ -326,9 +350,10 @@ With jitNN's own Metal kernels, a step of the painter took 39 s and developing 1
 |---|---|---|---|
 | Writer: Qwen3.5 4B | when you press "Describe it for me" | makes a description of a short idea | CPU, jinfer |
 | Reader: Qwen3 4B, 27 layers | once for new words, and already while you pause typing if the GPU is free | turns the prompt into 512 rows of numbers | GPU, jitNN |
+| Reader of FLUX.3: Qwen3-VL 4B, 32 layers | the same, if FLUX.3 paints | the same, in 80 rows for each 80 words begun | GPU, jitNN |
 | Reader of MOSS-Image: Qwen3.5 9B | once for new words, in place of the other reader, if MOSS-Image paints | the same for MOSS-Image, a row for each word | CPU, jinfer |
-| Painter: FLUX.2 klein 4B, 25 layers, or MOSS-Image, 42 layers | after the reader, four times for each picture | says where the clean picture lies, from the noise and the words | GPU, jitNN |
-| Developer: decoder of FLUX.2 | last, once for each picture | turns the patches into pixels, for both painters | GPU, jitNN |
+| Painter: FLUX.2 klein 4B, 25 layers, MOSS-Image, 42 layers, or FLUX.3 klein, 38 layers | after the reader, four times for each picture, eight times with FLUX.3 | says where the clean picture lies, from the noise and the words | GPU, jitNN |
+| Developer: decoder of FLUX.2 | last, once for each picture | turns the patches into pixels, for all painters | GPU, jitNN |
 | Enlarger: encoder and decoder of FLUX.1, Kandinsky ImageSR 2B between them | when you press "Enlarge" | makes a finished picture two or four times larger | GPU, jitNN |
 
 What is not a network is plain Java on the CPU: the tokenizer, the noise, each step along the way that the painter says, the red preview, and the PNG. jitNN runs
@@ -340,7 +365,7 @@ and is cleared after it. The words of up to 16 prompts are remembered, so the sa
 The other features use the same networks:
 
 - **Four drafts**: the words are read once, the painter goes four steps for each draft, and the developer makes all four in one go.
-- **A larger print, or a change**: the painter also sees the patches of the earlier picture in every step. This is always FLUX.2.
+- **A larger print, or a change**: the painter also sees the patches of the earlier picture in every step. This is FLUX.2, or FLUX.3 for a change if you chose it.
 - **Painting a part anew**: the painter sees the earlier picture with a hole, and Java puts the rest back after each step.
 - **A film**: 7 pictures between two, each from a mix of both pictures, their words and their noise, with 3 steps instead of four.
 
@@ -348,7 +373,7 @@ The other features use the same networks:
 
 - The pictures are made up. Each PNG says inside that it is AI-generated, with its prompt and seed.
 - Do not use it to deceive people, or for pictures of real people without their consent. A short word list refuses sexual prompts; it is not a safety system.
-- This project is not connected to Black Forest Labs, who made FLUX.2, to OpenMOSS, who made MOSS-Image, nor to Kandinsky Lab, who made the enlarger.
+- This project is not connected to Black Forest Labs, who made FLUX.2 and FLUX.3, to OpenMOSS, who made MOSS-Image, nor to Kandinsky Lab, who made the enlarger.
 
 Licensed under the [Apache License 2.0](LICENSE). The networks have licences of their own, see [NOTICE](NOTICE).
 

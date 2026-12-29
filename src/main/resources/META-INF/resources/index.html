@@ -26,6 +26,7 @@
     #help a { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); margin-left: auto; padding-right: 4px; } #help img { border-radius: 6px; }
     .row { display: flex; gap: 10px; } #shape i { display: inline-block; vertical-align: -1px; margin-right: 7px; width: 12px; height: 12px; border: 2px solid; border-radius: 3px; } #shape .w { width: 17px; height: 10px; } #shape .t { width: 9px; height: 15px; vertical-align: -3px; } .sizes { flex: 1; display: flex; margin: 0; padding: 4px; border: 0; border-radius: 14px; background: var(--panel); }
     .sizes label { flex: 1; text-align: center; padding: 9px 0; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--dim); } .sizes input { position: absolute; opacity: 0; }
+    #terms:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; color: var(--dim); } #terms a { color: var(--text); text-decoration: underline; } #terms button { padding: 8px 13px; font-weight: 600; font-size: 14px; }
     .sizes label:has(:checked) { background: var(--raised); color: var(--text); } .sizes label:has(:focus-visible) { outline: 2px solid var(--red); }
     #seed { width: 108px; background: var(--panel); padding: 0 14px; border-radius: 14px; } ::placeholder { color: #8f7f79; }
     #go { background: var(--red); color: #1b0502; font-weight: 800; font-size: 17px; padding: 16px; border-radius: 16px; transition: background .2s; } #go:hover:enabled { background: #ff6a52; }
@@ -92,7 +93,8 @@
             <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
             <div id="help"><button id="describe">Describe it for me</button><button id="undo" hidden>Back to my words</button><a href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener" title="Written on the CPU by jinfer, from Quixotic AI"><img src="jinfer.png" alt="" width="24" height="24">jinfer</a></div>
         </div>
-        <fieldset class="sizes" id="painter" style="flex: none" aria-label="Who paints"><label title="Reads and paints on the GPU"><input type="radio" name="painter" value="flux" checked>FLUX.2 klein</label><label title="Newer, and larger: a language model of 9 billion numbers reads your words on the CPU. 10 GB to download the first time"><input type="radio" name="painter" value="moss">MOSS-Image</label></fieldset>
+        <fieldset class="sizes" id="painter" style="flex: none" aria-label="Who paints"><label title="Reads and paints on the GPU"><input type="radio" name="painter" value="flux" checked>FLUX.2 klein</label><label title="Newer, and larger: a language model of 9 billion numbers reads your words on the CPU. 10 GB to download the first time"><input type="radio" name="painter" value="moss">MOSS-Image</label><label title="Follows your words most closely, also those that are to stand in the picture. 6 GB to download the first time" hidden><input type="radio" name="painter" value="flux3">FLUX.3 klein</label></fieldset>
+        <div id="terms" hidden>FLUX.3 has a licence of its own: free for yourself, and for a business below 5 million dollars of yearly revenue that filters or reviews its pictures. <a href="https://huggingface.co/unsloth/flux-3-image-klein/blob/67662613c10c92a1364cb3da8c6f7447977c7ce9/LICENSE.md" target="_blank" rel="noopener">Read it</a><button id="agree">I agree</button></div>
         <fieldset class="sizes" id="size" style="flex: none" aria-label="Size of the picture"><label><input type="radio" name="size" value="512">512</label><label><input type="radio" name="size" value="768">768</label><label><input type="radio" name="size" value="1024" checked>1024</label><label title="Four small pictures to choose from; print the best one large"><input type="radio" name="size" value="4">4 drafts</label></fieldset>
         <div class="row">
             <fieldset class="sizes" id="shape" aria-label="Shape of the picture"><label><input type="radio" name="shape" value="square" checked><i></i>Square</label><label><input type="radio" name="shape" value="wide"><i class="w"></i>Wide</label><label><input type="radio" name="shape" value="tall"><i class="t"></i>Tall</label></fieldset>
@@ -348,7 +350,7 @@
         telling = name; $('story').replaceChildren();
         const answer = name && await fetch('api/story/' + name).catch(() => null);
         if (!answer?.ok || telling !== name) return;
-        const {words, seed, width, height, from, there, moss} = await answer.json();
+        const {words, seed, width, height, from, there, painter} = await answer.json();
         if (telling !== name || !words) return;
         const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick: () => { if (!$('go').disabled && !$('prompt').readOnly) onclick(); }});
         $('story').append(Object.assign(document.createElement('span'), {textContent: words, title: words}));
@@ -359,7 +361,7 @@
             const now = $('prompt').value;
             if (now !== words) { mine = now; $('undo').hidden = !now.trim(); }
             $('prompt').value = words; $('seed').value = seed;
-            document.querySelector(`[name=painter][value=${moss ? 'moss' : 'flux'}]`).checked = true; $('painter').onchange();
+            document.querySelector(`[name=painter][value=${painter}]`).checked = true; $('painter').onchange();
             const size = width === height ? width : Math.min(width, height) / 3 * 4;
             document.querySelector(`[name=shape][value=${width > height ? 'wide' : width < height ? 'tall' : 'square'}]`).checked = true;
             const choice = document.querySelector(`[name=size][value="${size}"]`); if (choice) { choice.checked = true; $('size').onchange(); }
@@ -380,12 +382,12 @@
         more.push(enlarge, closer);
         $('sharp').decode().then(() => {
             const pixels = $('sharp').naturalWidth * $('sharp').naturalHeight;
-            enlarge.hidden = !enlarges || !name || 4 * pixels > MOST; closer.hidden = pixels < 2 ** 21;
+            enlarge.hidden = !nvidia || !name || 4 * pixels > MOST; closer.hidden = pixels < 2 ** 21;
         }, () => {});
         $('status').replaceChildren(text, ...more, a, Object.assign(document.createElement('button'), {textContent: 'Full screen', onclick: () => $('print').requestFullscreen()}));
     }
     // how much larger; the two answers take the place of the other buttons for a moment
-    const MOST = 2 ** 24; let enlarges = false;
+    const MOST = 2 ** 24; let nvidia = false;
     function sizes(name, back) {
         const {naturalWidth: w, naturalHeight: h} = $('sharp'), button = (textContent, onclick) => Object.assign(document.createElement('button'), {textContent, onclick});
         const large = [2, 4].filter(times => w * h * times * times <= MOST).map(times => button(`${times}x, ${w * times} \u00d7 ${h * times}`, () => { if (!$('go').disabled) make({from: name, times}); }));
@@ -432,8 +434,9 @@
         }
     }
     $('go').onclick = () => {
+        if (!$('terms').hidden) { $('agree').focus(); return; }
         const size = +document.querySelector('[name=size]:checked').value;
-        make({prompt: $('prompt').value, shape: chosen('shape'), painter: chosen('painter'), ...(size === 4 ? {size: 512, count: 4} : {size})});
+        make({prompt: $('prompt').value, shape: chosen('shape'), painter: chosen('painter'), agreed: agreed(), ...(size === 4 ? {size: 512, count: 4} : {size})});
     };
     // while you pause, the words are read already, so that the picture starts with the painting
     let pause, read = '';
@@ -441,15 +444,17 @@
         clearTimeout(pause);
         pause = setTimeout(() => {
             const prompt = $('prompt').value.trim();
-            if (prompt.length < 12 || prompt === read || $('go').disabled || chosen('painter') !== 'flux') return;
-            read = prompt; fetch('api/read', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt})}).catch(() => {});
+            if (prompt.length < 12 || prompt === read || $('go').disabled || chosen('painter') === 'moss') return;
+            read = prompt; fetch('api/read', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt, painter: chosen('painter')})}).catch(() => {});
         }, 1200);
     }
     $('prompt').addEventListener('input', soon);
     // the line on the right shows who works for this picture: what each of the three steps is called, its library and its network
+    const STEPS = {flux: 4, moss: 4, flux3: 8};
     const WHO = {
         flux: [['Read', 'jitNN', 'Qwen3 4B'], ['Paint', 'jitNN', 'FLUX.2 klein 4B'], ['Develop', 'jitNN', 'FLUX.2 decoder']],
         moss: [['Read', 'jinfer', 'Qwen3.5 9B'], ['Paint', 'jitNN', 'MOSS-Image 5B'], ['Develop', 'jitNN', 'FLUX.2 decoder']],
+        flux3: [['Read', 'jitNN', 'Qwen3-VL 4B'], ['Paint', 'jitNN', 'FLUX.3 klein 6B'], ['Develop', 'jitNN', 'FLUX.2 decoder']],
         enlarge: [['Scan', 'jitNN', 'FLUX.1 encoder'], ['Sharpen', 'jitNN', 'Kandinsky ImageSR 2B'], ['Develop', 'jitNN', 'FLUX.1 decoder']],
     };
     function line(who) {
@@ -460,16 +465,23 @@
         });
         if (WHO[who][0][1] === 'jinfer') $('s-describe').after($('s-read')); else $('s-paint').before($('s-read')); // on the CPU or the GPU
     }
-    const store = v => { try { return v ? localStorage.setItem('painter', v) : localStorage.getItem('painter'); } catch (e) { return null; } };
-    $('painter').onchange = () => { store(chosen('painter')); if (!$('go').disabled) line(chosen('painter')); };
-    if (store() === 'moss') { document.querySelector('[name=painter][value=moss]').checked = true; line('moss'); }
+    const store = (key, v) => { try { return v ? localStorage.setItem(key, v) : localStorage.getItem(key); } catch (e) { return null; } };
+    const painter = who => document.querySelector(`[name=painter][value=${who}]`);
+    let yes = store('agreed') === 'flux3';
+    const agreed = () => chosen('painter') === 'flux3' && yes;
+    $('painter').onchange = () => { store('painter', chosen('painter')); $('terms').hidden = chosen('painter') !== 'flux3' || yes; read = ''; if (!$('go').disabled) line(chosen('painter')); };
+    $('agree').onclick = () => { yes = true; store('agreed', 'flux3'); $('terms').hidden = true; $('go').focus(); };
+    if (store('painter') === 'moss') { painter('moss').checked = true; line('moss'); }
     $('size').onchange = () => $('go').textContent = document.querySelector('[name=size]:checked').value === '4' ? 'Make four drafts' : 'Make the picture';
     $('change').onsubmit = e => {
         e.preventDefault();
         if ($('go').disabled) return;
         const mask = $('paint').hidden ? null : marked();
         if (mask && !mask.includes('1')) $('status').textContent = 'Paint over a part of the picture first.';
-        else if (mask || $('how').value.trim()) make({prompt: $('how').value, from: current, ...(mask && {mask})});
+        else if (mask || $('how').value.trim()) {
+            const other = !mask && chosen('painter') === 'flux3';
+            if (other && !yes) $('agree').focus(); else make({prompt: $('how').value, from: current, painter: other ? 'flux3' : 'flux', agreed: agreed(), ...(mask && {mask})});
+        }
     };
     let order = null;
     $('stop').onclick = () => { $('stop').disabled = true; $('stop').textContent = 'Stopping'; fetch('api/stop/' + order.id, {method: 'POST'}); };
@@ -480,6 +492,7 @@
         $('go').hidden = true; $('stop').hidden = $('stop').disabled = false; $('stop').textContent = 'Stop'; if (keys) $('stop').focus();
         const began = performance.now(); let now = 'Starting'; line(order.times ? 'enlarge' : order.painter || 'flux');
         $('go').disabled = $('describe').disabled = true;
+        const steps = STEPS[order.painter || 'flux'];
         const earlier = order.from && 'api/picture/' + order.from; pair(null); brush(false); pick(null); $('mark').disabled = true; tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
         if (!earlier) for (const img of [$('rough'), $('sharp')]) img.classList.remove('on'); // a change starts from the picture you see
         rest('s-read', 's-paint', 's-develop'); $('paper').classList.remove('wet'); document.body.classList.add('working'); progress(-1);
@@ -493,9 +506,9 @@
                 if (news.stage === 'Stopped') { stopped = true; return; }
                 if (order.to && news.preview && news.stage !== 'Painting') { between[news.draft] = news.preview; if (news.stage === 'Done') end = news; }
                 const which = order.count ? ' draft ' + (news.draft + 1) : order.to ? ' picture ' + (news.draft + 1) + ' of 7' : '';
-                now = order.to && news.stage === 'Painting' ? news.stage + which : news.stage === 'Painting' ? 'Painting' + which + ', step ' + Math.min(4, news.step + 1) + ' of 4' : news.stage === 'Developing' ? news.stage + which : news.stage;
+                now = order.to && news.stage === 'Painting' ? news.stage + which : news.stage === 'Painting' ? 'Painting' + which + ', step ' + Math.min(steps, news.step + 1) + ' of ' + steps : news.stage === 'Developing' ? news.stage + which : news.stage;
                 if (news.stage !== 'Developed') work({'Reading your words': 's-read', 'Scanning': 's-read', 'Painting': 's-paint', 'Sharpening': 's-paint', 'Developing': 's-develop'}[news.stage] || null);
-                progress(order.times ? news.step || (news.stage === 'Scanning' ? 0 : -1) : news.stage === 'Painting' ? 1 + (order.to ? Math.floor(news.draft / 2) : order.count ? news.draft : Math.min(3, news.step)) : {'Reading your words': 0, 'Developing': 5, 'Developed': 5}[news.stage] ?? -1);
+                progress(order.times ? news.step || (news.stage === 'Scanning' ? 0 : -1) : news.stage === 'Painting' ? 1 + (order.to ? Math.floor(news.draft / 2) : order.count ? news.draft : Math.min(3, Math.floor(news.step * 4 / steps))) : {'Reading your words': 0, 'Developing': 5, 'Developed': 5}[news.stage] ?? -1);
                 if (news.preview) order.count ? draft(news.draft, news.preview, true) : show($('rough'), news.preview, true);
                 if (news.file) { end = news; if (order.count) { draft(news.draft, 'api/picture/' + news.file, false); drafts[news.draft] = news.file; } }
             });
@@ -606,7 +619,8 @@
             $('status').textContent = s.problem || s.text;
             if (s.problem) return;
         }
-        enlarges = s.enlarges;
+        nvidia = s.nvidia; painter('flux3').parentElement.hidden = !nvidia;
+        if (nvidia && store('painter') === 'flux3') { painter('flux3').checked = true; $('painter').onchange(); }
         if (s.gpu) $('card').textContent = s.gpu.replace('NVIDIA GeForce ', '');
         if ($('go').disabled) { $('go').disabled = false; $('status').textContent = ''; }
     })();

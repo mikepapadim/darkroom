@@ -29,7 +29,7 @@ final class Print {
             System.exit(0);
         }
         long start = System.nanoTime();
-        var reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
+        var reader = new PromptReader(PromptReader.Kind.QWEN3, Files.READER.path(), Files.TOKENIZER.path());
         float[] prompt = reader.read(args[3]).toFloatArray();
         reader.release();
         JitnnRuntime.reset();
@@ -69,7 +69,7 @@ final class Print {
         long start = System.nanoTime();
         float[] rgb = new Developer(Files.DEVELOPER.path()).develop(x, side, side);
         lap("develop", start);
-        write(image(rgb, new Frame(side, side)), Path.of(file), "", 0, FLUX);
+        write(image(rgb, new Frame(side, side)), Path.of(file), "", 0, Artist.FLUX_2.network);
     }
 
     private static long lap(String what, long start) {
@@ -125,8 +125,8 @@ final class Print {
             </rdf:RDF></x:xmpmeta>
             <?xpacket end="r"?>""";
 
-    /** What a picture says about itself: its words, its seed and its shape. */
-    record Made(String words, long seed, Frame frame, boolean moss) {
+    /** What a picture says about itself: its words, its seed, its shape and who painted it. */
+    record Made(String words, long seed, Frame frame, Artist artist) {
     }
 
     /** Reads what {@link #write} has written, without the pixels. */
@@ -136,31 +136,28 @@ final class Print {
             reader.setInput(in, true);
             String words = "";
             long seed = 0;
-            boolean moss = false;
+            Artist artist = Artist.FLUX_2;
             var texts = ((IIOMetadataNode) reader.getImageMetadata(0).getAsTree("javax_imageio_png_1.0")).getElementsByTagName("iTXtEntry");
             for (int i = 0; i < texts.getLength(); i++) {
                 var text = (IIOMetadataNode) texts.item(i);
                 switch (text.getAttribute("keyword")) {
                     case "Description" -> words = text.getAttribute("text");
                     case "Seed" -> seed = Long.parseLong(text.getAttribute("text"));
-                    case "Source" -> moss = text.getAttribute("text").contains(MOSS);
+                    case "Source" -> artist = Artist.in(text.getAttribute("text"));
                     default -> {
                     }
                 }
             }
-            return new Made(words, seed, new Frame(reader.getHeight(0) / Frame.PATCH, reader.getWidth(0) / Frame.PATCH), moss);
+            return new Made(words, seed, new Frame(reader.getHeight(0) / Frame.PATCH, reader.getWidth(0) / Frame.PATCH), artist);
         } finally {
             reader.dispose();
         }
     }
 
-    static final String FLUX = "FLUX.2 klein 4B";
-    static final String MOSS = "MOSS-Image";
-
     /**
      * A PNG that says in itself that a computer made it, with which networks, and from which words.
      *
-     * @param networks {@link #FLUX} or {@link #MOSS}, and what else had a part in it
+     * @param networks the name of the {@link Artist#network}, and what else had a part in it
      */
     static void write(BufferedImage image, Path file, String prompt, long seed, String networks) throws IOException {
         var texts = new LinkedHashMap<String, String>();

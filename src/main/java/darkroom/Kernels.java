@@ -131,7 +131,7 @@ final class Kernels {
     }
 
     /** The numbers of a packed weight as BF16, without a table of 32 bits between. There is one operation for each packing. */
-    private static final Map<DType, CustomOp> UNPACKED = Map.of(DType.Q4_K, unpacked(DType.Q4_K), DType.Q8_0, unpacked(DType.Q8_0));
+    private static final Map<DType, CustomOp> UNPACKED = Map.of(DType.Q4_K, unpacked(DType.Q4_K), DType.Q6_K, unpacked(DType.Q6_K), DType.Q8_0, unpacked(DType.Q8_0));
 
     private static CustomOp unpacked(DType packing) {
         return CustomOp.builder("darkroomUnpacked" + packing).inputs(packing).output((in, a) -> in[0].shape(), DType.BF16).launch((e, n) -> {
@@ -140,6 +140,8 @@ final class Kernels {
             ShortArray y = e.bf16(n.out(0));
             if (packing == DType.Q8_0) {
                 e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ8, e.context(), packed, y, total));
+            } else if (packing == DType.Q6_K) {
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ6, e.context(), packed, y, total));
             } else {
                 e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Kernels::unpackedQ4, e.context(), packed, y, total));
             }
@@ -345,6 +347,18 @@ final class Kernels {
     /** Group norm, SiLU, the convolution, and the sum with another picture if there is one. */
     static Tensor normConvolution(Tensor x, Tensor normWeight, Tensor normBias, Tensor weight, Tensor bias, Tensor same) {
         return same == null ? NORM_CONVOLUTION.apply(x, weight, bias, normWeight, normBias) : NORM_CONVOLUTION_SUM.apply(x, weight, bias, normWeight, normBias, same);
+    }
+
+    /**
+     * Layer norm, then scale and shift, for some rows of x. Three rows of {@code by} are the shift, the scale and the gate for the rows before {@code second},
+     * three more those before {@code third}, and three more the rest.
+     *
+     * @param from  the first row of x
+     * @param first where the shift begins in {@code by}
+     * @param least is added to the variance
+     */
+    static void moved(Emitter e, FloatArray x, HalfFloatArray by, HalfFloatArray y, int rows, int width, int from, int first, int second, int third, float least) {
+        e.task(Emitter.blocks1D(rows, 128), (g, id) -> g.task(id, Kernels::moved, e.context(), x, by, y, rows, width, from, first, second, third, least));
     }
 
     /** Null if this packing has no kernel here. */
@@ -580,10 +594,54 @@ final class Kernels {
     }
 
     /** 32 numbers of 8 bits after the scale that they share. */
+    /** 128 threads share one place. */
+    static void moved(KernelContext kc, FloatArray x, HalfFloatArray by, HalfFloatArray y, int places, int width, int from, int first, int second, int third, float least) {
+        float[] sums = kc.allocateFloatLocalArray(128);
+        int place = kc.groupIdx;
+        int thread = kc.localIdx;
+        if (place < places) {
+            int at = (from + place) * width;
+            int kind = place < second ? 0 : place < third ? 1 : 2;
+            int by0 = first + kind * 3 * width;
+            float sum = 0;
+            for (int i = thread; i < width; i += 128) {
+                sum += x.get(at + i);
+            }
+            sums[thread] = sum;
+            kc.localBarrier();
+            float mean = 0;
+            for (int i = 0; i < 128; i++) {
+                mean += sums[i];
+            }
+            mean = mean / width;
+            kc.localBarrier();
+            float squares = 0;
+            for (int i = thread; i < width; i += 128) {
+                float d = x.get(at + i) - mean;
+                squares += d * d;
+            }
+            sums[thread] = squares;
+            kc.localBarrier();
+            float all = 0;
+            for (int i = 0; i < 128; i++) {
+                all += sums[i];
+            }
+            float spread = 1.0f / TornadoMath.sqrt(all / width + least);
+            for (int i = thread; i < width; i += 128) {
+                y.set(place * width + i, new HalfFloat((x.get(at + i) - mean) * spread * (1 + by.get(by0 + width + i).getFloat32()) + by.get(by0 + i).getFloat32()));
+            }
+        }
+    }
+
     static void unpackedQ8(KernelContext kc, ByteArray packed, ShortArray y, int total) {
         int i = one(kc, total);
         int block = i / 32 * 34;
         y.set(i, LowPrecision.toBF16(packed.getHalfFloat(block).getFloat32() * packed.get(block + 2 + i % 32)));
+    }
+
+    static void unpackedQ6(KernelContext kc, ByteArray packed, ShortArray y, int total) {
+        int i = one(kc, total);
+        y.set(i, LowPrecision.toBF16(GgufKernels.q6_k(packed, i)));
     }
 
     static void unpackedQ4(KernelContext kc, ByteArray packed, ShortArray y, int total) {

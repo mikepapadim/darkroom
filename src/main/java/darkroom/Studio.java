@@ -42,11 +42,10 @@ public class Studio {
 
     private static final Logger LOG = Logger.getLogger("Darkroom");
     private static final Path GALLERY = Path.of(System.getProperty("gallery", System.getProperty("user.home") + "/Pictures/darkroom/made"));
-    private static final int STEPS = 4;
     private static final Pattern REFUSED = Pattern.compile("\\b(nude|nudes|naked|nsfw|porn\\w*|sex|sexy|sexual\\w*|erotic\\w*|topless|hentai|genital\\w*|lingerie|undress\\w*)\\b", Pattern.CASE_INSENSITIVE);
 
     private static final String GPU = gpu();
-    private static final boolean ENLARGES = !Mac.HERE && !GPU.isEmpty();
+    private static final boolean NVIDIA = !Mac.HERE && !GPU.isEmpty();
 
     /** The name of the NVIDIA GPU as the driver tells it, or of the chip of a Mac, or nothing. */
     private static String gpu() {
@@ -75,16 +74,17 @@ public class Studio {
      * @param from   an earlier picture to change
      * @param larger whether to print that picture again at 1024 x 1024, with its own words
      * @param count  how many drafts to make, with seeds that follow each other
-     * @param painter "moss" for MOSS-Image, anything else for FLUX.2; only FLUX.2 can change or enlarge a picture, also those of MOSS-Image
+     * @param painter who paints, as in {@link Artist}; FLUX.2 does what the others cannot, also with their pictures
+     * @param agreed whether you agree to {@link Artist#licence}, which is asked before the download
      * @param id     any text that is new for each order, to stop it by
      * @param to     another picture of the same size, to paint the ones between it and the earlier one, as in {@link Morph}
      * @param mask   the part of the earlier picture to paint anew, as in {@link Repaint}; the rest stays as it is. Without words, what is there goes away
      */
-    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, String id, String mask, String to) {
+    public record Order(String prompt, Integer size, String shape, Long seed, String from, Boolean larger, Integer count, String painter, Boolean agreed, String id, String mask, String to) {
     }
 
     /** What the thread of the GPU does for an order. */
-    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, boolean moss, String id, float[] share, String to, Repaint.Window window) {
+    private record Job(String prompt, float[] earlier, Frame before, String from, boolean larger, Frame frame, long seed, int count, Artist artist, String id, float[] share, String to, Repaint.Window window) {
     }
 
     /** What the page hears: a stage, a rough picture, or the name of the finished one. */
@@ -98,12 +98,12 @@ public class Studio {
     /**
      * What the page asks for until it may paint.
      *
-     * @param enlarges whether this computer can make a finished picture larger; that was written for GPUs of NVIDIA
+     * @param nvidia whether this computer can make a finished picture larger, and paint with FLUX.3; both were written for GPUs of NVIDIA
      */
-    public record Status(boolean ready, String text, String problem, String gpu, boolean enlarges) {
+    public record Status(boolean ready, String text, String problem, String gpu, boolean nvidia) {
 
         Status(boolean ready, String text, String problem) {
-            this(ready, text, problem, GPU, ENLARGES);
+            this(ready, text, problem, GPU, NVIDIA);
         }
     }
 
@@ -164,7 +164,7 @@ public class Studio {
     }
 
     private final ExecutorService gpu = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("gpu").daemon().factory());
-    private final Map<String, float[]> prompts = new ConcurrentHashMap<>();
+    private final Map<String, Artist.Thoughts> prompts = new ConcurrentHashMap<>();
     private final AtomicLong waiting = new AtomicLong();
 
     @POST
@@ -208,9 +208,18 @@ public class Studio {
         }
         String prompt = words;
         long seed = order.seed() == null ? new Random().nextInt(1_000_000) : order.seed();
-        boolean moss = "moss".equals(order.painter()) && earlier == null;
+        Artist artist = Artist.of(order.painter());
+        if (earlier != null && (!artist.changes || larger || share != null || order.to() != null)) {
+            artist = Artist.FLUX_2;
+        }
+        if (artist == Artist.FLUX_3 && !NVIDIA) {
+            return Multi.createFrom().item(problem("FLUX.3 needs a GPU of NVIDIA."));
+        }
+        if (!artist.licence.isEmpty() && !Boolean.TRUE.equals(order.agreed()) && !artist.files.stream().allMatch(Files::there)) {
+            return Multi.createFrom().item(problem("Agree to the " + artist.licence + " first."));
+        }
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
-        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id(), share, order.to(), share == null ? null : Repaint.window(share, frame));
+        var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, artist, order.id(), share, order.to(), share == null ? null : Repaint.window(share, frame));
         if (prompt.isEmpty() || prompt.length() > 1500) {
             return Multi.createFrom().item(problem("Describe the picture in up to 1500 letters."));
         }
@@ -218,7 +227,7 @@ public class Studio {
             return Multi.createFrom().item(problem("Darkroom does not make sexual pictures."));
         }
         double needed = frame.patches() <= 32 * 32 ? 4.0 : earlier != null && order.to() == null && job.window() == null && !JitnnRuntime.onCuda() ? 6.2 : 5.6;
-        return queue(order.id(), seed, moss ? new Download("MOSS-Image", Files.TO_PAINT_WITH_MOSS) : null, needed, tell -> work(job, tell));
+        return queue(order.id(), seed, new Download(artist.network, artist.files), needed, tell -> work(job, tell));
     }
 
     /**
@@ -243,7 +252,7 @@ public class Studio {
         } catch (IOException e) {
             return Multi.createFrom().item(problem("This picture is not in the gallery."));
         }
-        if (!ENLARGES) {
+        if (!NVIDIA) {
             return Multi.createFrom().item(problem("Enlarging needs a GPU of NVIDIA."));
         }
         if (order.times() != 2 && order.times() != 4 || !Enlargement.fits(made.frame().height(), made.frame().width(), order.times())) {
@@ -260,7 +269,7 @@ public class Studio {
                 (stage, share) -> tell.accept(new News(stage, (int) (share * 6), since(start), null, null, made.seed(), null)));
         String name = System.currentTimeMillis() + "-" + made.seed() + ".png";
         Print.write(large, GALLERY.resolve(name), Story.of(made).words() + " (an enlargement of " + order.from() + ")", made.seed(),
-                (made.moss() ? Print.MOSS : Print.FLUX) + ", enlarged with Kandinsky ImageSR 2.0 Flash");
+                made.artist().network + ", enlarged with Kandinsky ImageSR 2.0 Flash");
         System.gc(); // the weights lie outside the heap, and go when the collector finds that nobody holds them
         monitor.took("enlarge", "jitNN", "GPU", System.nanoTime() - start);
         tell.accept(new News("Done", 6, since(start), null, name, made.seed(), null));
@@ -281,7 +290,7 @@ public class Studio {
      * Work for the GPU, which does one thing after another.
      *
      * @param id       to stop it by
-     * @param download what must be there first, or null
+     * @param download what must be there first
      * @param needed   how many GB of the GPU's memory must be free
      */
     private Multi<News> queue(String id, long seed, Download download, double needed, Work work) {
@@ -293,7 +302,7 @@ public class Studio {
         }
         return Multi.createFrom().<News>emitter(emitter -> {
             BooleanSupplier stopped = () -> closing.get() || id != null && unwanted.contains(id);
-            if (download != null && !download.files().stream().allMatch(Files::there)) {
+            if (!download.files().stream().allMatch(Files::there)) {
                 // other work can go on meanwhile
                 Thread.ofPlatform().name("download").daemon().start(() -> {
                     fetch(download, () -> emitter.isCancelled() || stopped.getAsBoolean(), seed, emitter::emit);
@@ -345,28 +354,29 @@ public class Studio {
         });
     }
 
-    /** Words that the page expects to be ordered soon. */
-    public record Soon(String prompt) {
+    /** Words that the page expects to be ordered soon, and who will paint, as in {@link Order}. */
+    public record Soon(String prompt, String painter) {
     }
 
     private final AtomicBoolean ahead = new AtomicBoolean();
 
     /**
-     * Reads words before a picture is ordered, so that the order can start with the painting. Only for FLUX.2, whose reader works on the GPU, and only
-     * if nothing else is going on: it does without, rather than being in the way.
+     * Reads words before a picture is ordered, so that the order can start with the painting. Only if the reader works on the GPU, and nothing
+     * else is going on: it does without, rather than being in the way.
      */
     @POST
     @jakarta.ws.rs.Path("read")
     public void readAhead(Soon soon) {
         String prompt = soon == null || soon.prompt() == null ? "" : soon.prompt().strip();
-        if (prompt.isEmpty() || prompt.length() > 1500 || refused(prompt) || prompts.containsKey("flux " + prompt) || !status.ready() || closing.get() || waiting.get() > 0
+        Artist wanted = Artist.of(soon == null ? null : soon.painter());
+        if (prompt.isEmpty() || prompt.length() > 1500 || refused(prompt) || prompts.containsKey(wanted.key + " " + prompt) || !wanted.readsOnGpu || !wanted.files.stream().allMatch(Files::there) || !status.ready() || closing.get() || waiting.get() > 0
                 || !ahead.compareAndSet(false, true)) {
             return;
         }
         gpu.execute(() -> {
             try {
-                if (waiting.get() == 0 && !closing.get() && mossReader == null && mossPainter == null && monitor.free() > 4.0 * (1 << 30)) {
-                    read(prompt, false, 0, _ -> {
+                if (waiting.get() == 0 && !closing.get() && (networks == null || artist == wanted) && monitor.free() > 4.0 * (1 << 30)) {
+                    read(prompt, wanted, 0, _ -> {
                     });
                 }
             } catch (IOException | RuntimeException e) {
@@ -428,14 +438,14 @@ public class Studio {
      * @param from  the picture before this one, if this is a change, a larger print or an enlargement of it
      * @param there whether that picture is still in the gallery
      */
-    public record Story(String words, long seed, int width, int height, String from, boolean there, boolean moss) {
+    public record Story(String words, long seed, int width, int height, String from, boolean there, String painter) {
 
         private static final Pattern FROM = Pattern.compile("(.*) \\(an? (?:change|larger print|enlargement) of ([0-9a-z-]+\\.png)\\)", Pattern.DOTALL);
 
         static Story of(Print.Made made) {
             var from = FROM.matcher(made.words());
-            return from.matches() ? new Story(from.group(1), made.seed(), made.frame().width(), made.frame().height(), from.group(2), java.nio.file.Files.exists(GALLERY.resolve(from.group(2))), made.moss())
-                    : new Story(made.words(), made.seed(), made.frame().width(), made.frame().height(), null, false, made.moss());
+            return from.matches() ? new Story(from.group(1), made.seed(), made.frame().width(), made.frame().height(), from.group(2), java.nio.file.Files.exists(GALLERY.resolve(from.group(2))), made.artist().key)
+                    : new Story(made.words(), made.seed(), made.frame().width(), made.frame().height(), null, false, made.artist().key);
         }
     }
 
@@ -472,7 +482,7 @@ public class Studio {
                     story = Story.of(Print.made(GALLERY.resolve(name)));
                     KNOWN.put(name, story);
                 } catch (IOException | RuntimeException e) {
-                    story = new Story("", 0, 0, 0, null, false, false); // not one of ours, or still being written
+                    story = new Story("", 0, 0, 0, null, false, Artist.FLUX_2.key); // not one of ours, or still being written
                 }
             }
             return new Picture(name, changeable, changeable && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < Frame.of(1024, "wide").patches() * Painter.CHANNELS * 4L,
@@ -527,14 +537,9 @@ public class Studio {
         }
     }
 
-    /*
-     * The networks stay in the memory of the host between pictures, so that they are read from the disk once. On the GPU they take turns:
-     * JitnnRuntime.reset() frees it. Only the thread of the GPU uses them.
-     */
-    private PromptReader reader;
-    private Painter painter;
-    private MossReader mossReader;
-    private MossPainter mossPainter;
+    /** Who paints now, and the networks for that; null before the first picture and after a failure. */
+    private Artist artist;
+    private Artist.Networks networks;
     private Developer developer;
 
     /** The orders that the page no longer wants. Their work ends at the next thing it has to tell. */
@@ -588,28 +593,24 @@ public class Studio {
     }
 
     /** Two painters and their readers would fill 21 GB of the host's memory, so the one that is not wanted leaves. */
-    private void only(boolean moss) {
-        if (moss ? painter != null || reader != null : mossPainter != null || mossReader != null) {
+    private Artist.Networks networks(Artist wanted) {
+        if (networks != null && artist != wanted) {
             forget();
             System.gc(); // the weights lie outside the heap, and go when the collector finds that nobody holds them
         }
+        if (networks == null) {
+            artist = wanted;
+            networks = wanted.networks();
+        }
+        return networks;
     }
 
     /** After a failure, everything starts afresh. */
     private void forget() {
-        if (reader != null) {
-            reader.release();
+        if (networks != null) {
+            networks.release();
         }
-        if (painter != null) {
-            painter.release();
-        }
-        if (mossPainter != null) {
-            mossPainter.release();
-        }
-        mossReader = null;
-        mossPainter = null;
-        reader = null;
-        painter = null;
+        networks = null;
         developer = null;
         JitnnRuntime.reset();
     }
@@ -684,31 +685,30 @@ public class Studio {
     /** The pictures between two others. They are only told to the page, not kept. */
     private void film(Job job, Consumer<News> tell) throws IOException {
         long start = System.nanoTime();
-        float[] left = read(job.prompt(), false, job.seed(), tell);
-        float[] right = read(first(job.to()), false, job.seed(), tell);
+        var left = read(job.prompt(), job.artist(), job.seed(), tell);
+        var right = read(first(job.to()), job.artist(), job.seed(), tell);
+        var networks = networks(job.artist());
         long began = System.nanoTime();
         tell.accept(new News("Painting", 0, since(start), null, null, job.seed(), null));
-        if (painter == null) {
-            painter = new Painter(Files.PAINTER.path());
-        }
         Frame frame = job.frame();
         float[] last = patches(job.to());
         float[] leftNoise = noise(Print.made(GALLERY.resolve(job.from())).seed(), last.length);
         float[] rightNoise = noise(Print.made(GALLERY.resolve(job.to())).seed(), last.length);
-        float[] levels = Painter.levels(STEPS, frame.patches());
+        float[] levels = networks.levels(frame.patches());
+        int steps = levels.length - 1;
         var painted = new float[Morph.BETWEEN][];
         var preview = new Preview();
         for (int i = 0; i < Morph.BETWEEN; i++) {
             double part = Morph.part(i);
             float[] x = Morph.line(Morph.line(job.earlier(), last, part), Morph.arc(leftNoise, rightNoise, part), levels[Morph.FIRST]);
-            Tensor words = Tensor.persistent(Tensor.of(Morph.line(left, right, part), 1, PromptReader.LENGTH, left.length / PromptReader.LENGTH));
+            Tensor words = new Artist.Thoughts(left.words(), Morph.line(left.numbers(), right.numbers(), part)).onGpu();
             try {
-                for (int step = Morph.FIRST; step < STEPS; step++) {
-                    float[] way = painter.look(Tensor.of(x, 1, frame.patches(), Painter.CHANNELS), frame, words, levels[step]).toFloatArray();
+                for (int step = Morph.FIRST; step < steps; step++) {
+                    float[] way = networks.look(Tensor.of(x, 1, frame.patches(), Painter.CHANNELS), frame, null, null, words, levels[step], levels[step + 1]);
                     for (int k = 0; k < x.length; k++) {
                         x[k] += (levels[step + 1] - levels[step]) * way[k];
                     }
-                    String rough = step == STEPS - 1 ? inline(preview.of(x, frame.rows(), frame.cols())) : null;
+                    String rough = step == steps - 1 ? inline(preview.of(x, frame.rows(), frame.cols())) : null;
                     tell.accept(new News("Painting", step + 1, since(start), rough, null, job.seed(), null, i));
                 }
             } finally {
@@ -721,9 +721,9 @@ public class Studio {
         if (developer == null) {
             developer = new Developer(Files.DEVELOPER.path());
         }
-        tell.accept(new News("Developing", STEPS, since(start), null, null, job.seed(), null, 0));
+        tell.accept(new News("Developing", steps, since(start), null, null, job.seed(), null, 0));
         long developing = System.nanoTime();
-        developer.develop(painted, frame.rows(), frame.cols(), (i, pixels) -> tell.accept(new News(i == Morph.BETWEEN - 1 ? "Done" : "Developed", STEPS, since(start),
+        developer.develop(painted, frame.rows(), frame.cols(), (i, pixels) -> tell.accept(new News(i == Morph.BETWEEN - 1 ? "Done" : "Developed", steps, since(start),
                 inline(Print.image(pixels, frame)), null, job.seed(), null, i)));
         monitor.took("develop", "jitNN", "GPU", System.nanoTime() - developing);
         LOG.infof("%d between two of %d x %d in %.1f s", Morph.BETWEEN, frame.width(), frame.height(), since(start));
@@ -740,21 +740,14 @@ public class Studio {
 
     private void work(Job job, Consumer<News> tell) throws IOException {
         long start = System.nanoTime();
-        only(job.moss());
         if (job.to() != null) {
             film(job, tell);
             return;
         }
-        float[] read = read(job.share() == null ? job.prompt() : Repaint.ask(job.prompt()), job.moss(), job.seed(), tell);
+        var read = read(job.share() == null ? job.prompt() : Repaint.ask(job.prompt()), job.artist(), job.seed(), tell);
         long began = System.nanoTime();
         tell.accept(new News("Painting", 0, since(start), null, null, job.seed(), null));
-        if (job.moss() && mossPainter == null) {
-            mossPainter = new MossPainter(Files.MOSS.path(), Files.MOSS_STEPS.path());
-        } else if (!job.moss() && painter == null) {
-            painter = new Painter(Files.PAINTER.path());
-        }
-        int length = job.moss() ? read.length / MossReader.WIDTH : PromptReader.LENGTH;
-        Tensor words = Tensor.persistent(Tensor.of(read, 1, length, read.length / length));
+        Tensor words = read.onGpu();
         float[] known = job.share() == null ? job.earlier() : Repaint.hole(job.earlier(), job.share());
         if (job.window() != null) {
             known = job.window().cut(known);
@@ -777,7 +770,8 @@ public class Studio {
             developer = new Developer(Files.DEVELOPER.path());
         }
         java.nio.file.Files.createDirectories(GALLERY);
-        tell.accept(new News("Developing", STEPS, since(start), null, null, job.seed(), null, 0));
+        int steps = networks.levels(job.frame().patches()).length - 1;
+        tell.accept(new News("Developing", steps, since(start), null, null, job.seed(), null, 0));
         long[] last = {System.nanoTime()};
         developer.develop(painted, job.frame().rows(), job.frame().cols(), (draft, pixels) -> {
             long seed = job.seed() + draft;
@@ -787,45 +781,34 @@ public class Studio {
             }
             String name = System.currentTimeMillis() + "-" + seed + ".png";
             String from = job.from() == null ? "" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
-            Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed, job.moss() ? Print.MOSS : Print.FLUX);
+            Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed, job.artist().network);
             keep(painted[draft], name);
             // "add a second moon" must not add a third one to the larger print
             java.nio.file.Files.writeString(wordsOf(name), job.from() == null || job.larger() ? job.prompt() : SAME);
             monitor.took("develop", "jitNN", "GPU", System.nanoTime() - last[0]);
             last[0] = System.nanoTime();
             boolean done = draft == job.count() - 1;
-            tell.accept(new News(done ? "Done" : "Developed", STEPS, since(start), null, name, seed, null, draft));
+            tell.accept(new News(done ? "Done" : "Developed", steps, since(start), null, name, seed, null, draft));
             if (!done) {
-                tell.accept(new News("Developing", STEPS, since(start), null, null, seed + 1, null, draft + 1));
+                tell.accept(new News("Developing", steps, since(start), null, null, seed + 1, null, draft + 1));
             }
         });
         LOG.infof("%d of %d x %d in %.1f s", job.count(), job.frame().width(), job.frame().height(), since(start));
     }
 
-    /** What the network has in mind after reading the words. */
-    private float[] read(String prompt, boolean moss, long seed, Consumer<News> tell) throws IOException {
-        String key = (moss ? "moss " : "flux ") + prompt;
-        float[] read = prompts.get(key);
+    private Artist.Thoughts read(String prompt, Artist artist, long seed, Consumer<News> tell) throws IOException {
+        var networks = networks(artist);
+        String key = artist.key + " " + prompt;
+        var read = prompts.get(key);
         if (read == null) {
             long began = System.nanoTime();
             tell.accept(new News("Reading your words", 0, 0, null, null, seed, null));
-            if (moss) {
-                if (mossReader == null) {
-                    mossReader = new MossReader(Files.MOSS_READER.path());
-                }
-                read = mossReader.read(prompt);
-            } else {
-                if (reader == null) {
-                    reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
-                }
-                read = reader.read(prompt).toFloatArray();
-                JitnnRuntime.reset();
-            }
+            read = networks.read(prompt);
             if (prompts.size() >= 16) {
                 prompts.clear();
             }
             prompts.put(key, read);
-            monitor.took("read", moss ? "jinfer" : "jitNN", moss ? "CPU" : "GPU", System.nanoTime() - began);
+            monitor.took("read", artist.readsOnGpu ? "jitNN" : "jinfer", artist.readsOnGpu ? "GPU" : "CPU", System.nanoTime() - began);
         }
         return read;
     }
@@ -842,10 +825,10 @@ public class Studio {
         var preview = new Preview();
         float[] x = noise(seed, patches * Painter.CHANNELS);
         float[] noise = share == null ? null : x.clone();
-        float[] levels = job.moss() ? MossPainter.levels(STEPS) : Painter.levels(STEPS, patches);
-        for (int step = 0; step < STEPS; step++) {
+        float[] levels = networks.levels(patches);
+        for (int step = 0; step < levels.length - 1; step++) {
             Tensor noisy = Tensor.of(x, 1, patches, Painter.CHANNELS);
-            float[] way = (job.moss() ? mossPainter.look(noisy, frame, words, levels[step]) : painter.look(noisy, frame, before, earlier, words, levels[step])).toFloatArray();
+            float[] way = networks.look(noisy, frame, before, earlier, words, levels[step], levels[step + 1]);
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];
