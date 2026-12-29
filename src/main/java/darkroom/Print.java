@@ -87,6 +87,27 @@ final class Print {
         return picture;
     }
 
+    /** A copy in which each pixel is the mean of a square of so many pixels. */
+    static BufferedImage smaller(BufferedImage image, int side) {
+        var small = new BufferedImage(image.getWidth() / side, image.getHeight() / side, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < small.getHeight(); y++) {
+            for (int x = 0; x < small.getWidth(); x++) {
+                int red = 0;
+                int green = 0;
+                int blue = 0;
+                for (int i = 0; i < side * side; i++) {
+                    int rgb = image.getRGB(x * side + i % side, y * side + i / side);
+                    red += rgb >> 16 & 255;
+                    green += rgb >> 8 & 255;
+                    blue += rgb & 255;
+                }
+                int all = side * side;
+                small.setRGB(x, y, red / all << 16 | green / all << 8 | blue / all);
+            }
+        }
+        return small;
+    }
+
     /** Colours from -1 to 1. */
     static int colour(float red, float green, float blue) {
         return level(red) << 16 | level(green) << 8 | level(blue);

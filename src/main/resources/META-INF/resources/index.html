@@ -53,6 +53,14 @@
     #print.pair::before { content: ""; z-index: 2; inset: 0 auto 0 calc(var(--at, 50%) - 1.5px); width: 3px; background: #fff; box-shadow: 0 0 14px #0009; pointer-events: none; } #slide:focus-visible { outline: 0; opacity: 0; } #print:has(#slide:focus-visible) { outline: 2px solid var(--red); outline-offset: 2px; }
     /* a film from one picture to another */
     #reel { position: absolute; inset: 0; width: 100%; height: 100%; } #reel[hidden] { display: none; } #print:fullscreen #reel { object-fit: contain; }
+    /* all pictures on one table */
+    #all { background: none; color: #ffb39f; font-weight: 600; font-size: 14px; padding: 2px 8px; margin-top: auto; } #all:hover { color: #fff; } #all[hidden] { display: none; } #all + #wall { margin-top: -6px; }
+    #table { width: min(1240px, calc(100vw - 32px)); height: calc(100dvh - 48px); max-width: none; max-height: none; border: 0; border-radius: 24px; padding: 0; background: var(--ground); color: var(--text); box-shadow: 0 0 0 1px #ffffff14, 0 30px 90px #000c; } #table::backdrop { background: #0b0807d9; }
+    #table[open] { display: flex; flex-direction: column; } #bar { display: flex; gap: 8px; padding: 16px; } #find { flex: 1; background: var(--panel); padding: 11px 16px; font-size: 16px; } #bar button { padding: 0 16px; min-height: 44px; font-weight: 600; } #bar button[aria-pressed=true] { background: var(--red); color: #1b0502; }
+    #grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 36vw), 1fr)); gap: 10px; align-content: start; padding: 4px 16px 20px; } #none { grid-column: 1 / -1; text-align: center; color: var(--dim); padding: 60px 0; }
+    .card { position: relative; padding-bottom: 100%; border-radius: 14px; overflow: hidden; background: var(--panel); } .card[hidden] { display: none; } .card > button { position: absolute; inset: 0; width: 100%; padding: 0; border-radius: 14px; } .card > button:focus-visible { outline-offset: -3px; } .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+    .card span { position: absolute; inset: auto 0 0; padding: 34px 12px 10px; font-size: 13px; line-height: 1.35; text-align: left; background: linear-gradient(transparent, #000c); opacity: 0; transition: opacity .2s; max-height: 100%; overflow: hidden; } .card > button:hover span, .card > button:focus-visible span { opacity: 1; }
+    .card > .star { inset: 6px 6px auto auto; width: 40px; height: 40px; border-radius: 99px; background: #0b080799; font-size: 19px; line-height: 1; color: #fff; opacity: 0; } .card:hover .star, .star:focus-visible, .card > .star[aria-pressed=true] { opacity: 1; } .card > .star[aria-pressed=true] { color: var(--red); } @media (hover: none) { .card > .star { opacity: 1; } }
     #wall.pick button { opacity: 1; box-shadow: 0 0 0 2px var(--red); } #wall.pick button:disabled { opacity: .15; box-shadow: none; }
     /* the brush: what it covers is painted anew */
     #paint { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .6; cursor: crosshair; touch-action: none; } #paint[hidden] { display: none; }
@@ -101,6 +109,7 @@
             <button type="button" id="mark" aria-pressed="false" title="Paint over a part of the picture, and only that part is made again">Mark a part</button>
             <input id="how" aria-label="What to change in this picture" placeholder="Change it: make it winter, at night, a pencil drawing" maxlength="600" autocomplete="off"><button id="apply">Change it</button>
         </form>
+        <button id="all" title="Key: G" hidden></button>
         <div id="wall"></div>
     </section>
     <section id="machine">
@@ -122,6 +131,10 @@
         </div>
     </section>
 </main>
+<dialog id="table" aria-label="All pictures">
+    <div id="bar"><input id="find" type="search" placeholder="Search in the words of your pictures" aria-label="Search in the words of your pictures" autocomplete="off"><button id="liked" aria-pressed="false">Favourites</button><button id="shut">Close</button></div>
+    <div id="grid"></div>
+</dialog>
 <script>
     const $ = id => document.getElementById(id);
     const ideas = {
@@ -200,7 +213,7 @@
     let first = null;
     function pick(name) {
         first = name; $('wall').classList.toggle('pick', !!name);
-        for (const b of $('wall').children) { const i = b.firstChild; b.disabled = !!name && (b.name === name || !b.can || i.naturalWidth !== $('sharp').naturalWidth || i.naturalHeight !== $('sharp').naturalHeight); }
+        for (const b of $('wall').children) { b.disabled = !!name && (b.name === name || !b.picture.changeable || b.picture.width !== $('sharp').naturalWidth || b.picture.height !== $('sharp').naturalHeight); }
         if (name) { brush(false); $('status').textContent = [...$('wall').children].some(b => !b.disabled) ? 'Choose the picture where the film ends, below.' : 'A film needs a second picture of the same size and shape.'; }
     }
     // the sheet of drafts: choose one to see it large
@@ -256,16 +269,58 @@
         }
         return mask;
     }
+    function look({name, changeable: can, small}) { if (!$('go').disabled) { if (!drafts.includes(name)) lay(0); $('sheet').hidden = true; open(name, can, small); shown = name; } }
+    let shown = null; // the picture last opened, for the arrow keys
     async function wall() {
         // the newest picture greets you
-        $('wall').replaceChildren(...(await (await fetch('api/pictures')).json()).map(({name, changeable: can, small}) => {
+        const all = await (await fetch('api/pictures?all=true')).json();
+        $('all').hidden = !all.length; $('all').textContent = all.length === 1 ? 'Your picture' : 'All ' + all.length + ' pictures'; known = all;
+        $('wall').replaceChildren(...all.slice(0, 24).map(picture => {
             const b = document.createElement('button'), i = new Image();
-            i.src = 'api/picture/' + name; i.alt = 'Earlier picture'; b.append(i); b.name = name; b.can = can;
-            b.onclick = () => { if (!$('go').disabled && first) make({from: first, to: name}); else if (!$('go').disabled) { if (!drafts.includes(name)) lay(0); $('sheet').hidden = true; open(name, can, small); } };
+            i.src = 'api/small/' + picture.name; i.loading = 'lazy'; i.alt = picture.words || 'Earlier picture'; b.title = picture.words; b.append(i); b.name = picture.name; b.picture = picture;
+            b.onclick = () => { if (!$('go').disabled && first) make({from: first, to: picture.name}); else look(picture); };
             return b;
         }));
         if (!$('sharp').src && !$('go').disabled && $('sheet').hidden) $('wall').firstChild?.click();
     }
+    // a changed picture is found by the words of the ones before it too
+    function began(picture) {
+        let words = ''; const byName = new Map(known.map(p => [p.name, p]));
+        for (let p = picture, i = 0; p && i < 50; p = byName.get(p.from), i++) words += p.words + ' ';
+        return words;
+    }
+    // the table with all pictures: search, favourites, and one click to see one large
+    let known = [];
+    function table() {
+        if ($('table').open) return;
+        $('grid').replaceChildren(...known.map(picture => {
+            const card = document.createElement('div'), b = document.createElement('button'), i = new Image(), words = document.createElement('span'), star = document.createElement('button');
+            card.className = 'card'; card.words = began(picture).toLowerCase(); card.picture = picture;
+            i.src = 'api/small/' + picture.name; i.loading = 'lazy'; i.alt = ''; words.textContent = picture.words || 'No words'; b.append(i, words);
+            b.onclick = () => { $('table').close(); look(picture); };
+            const mark = () => { star.textContent = picture.liked ? '\u2605' : '\u2606'; star.ariaPressed = picture.liked; star.ariaLabel = 'Favourite: ' + picture.words; };
+            star.className = 'star'; mark();
+            star.onclick = async () => {
+                const answer = await fetch(`api/like/${picture.name}/${!picture.liked}`, {method: 'POST', headers: {'X-Darkroom': 'page'}}).catch(() => null);
+                if (answer?.ok) { picture.liked = !picture.liked; mark(); sift(); }
+            };
+            card.append(b, star); return card;
+        }), Object.assign(document.createElement('div'), {id: 'none'}));
+        $('find').value = ''; $('liked').ariaPressed = false; sift(); $('table').showModal(); $('find').focus();
+    }
+    function sift() {
+        const wanted = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), liked = $('liked').ariaPressed === 'true'; let seen = 0;
+        for (const card of $('grid').querySelectorAll('.card')) { card.hidden = liked && !card.picture.liked || !wanted.every(w => card.words.includes(w)); seen += !card.hidden; }
+        $('none').hidden = !!seen; $('none').textContent = liked && !wanted.length ? 'No favourites yet. The star on a picture makes it one.' : 'No picture has these words.';
+    }
+    $('find').oninput = sift; $('liked').onclick = () => { $('liked').ariaPressed = $('liked').ariaPressed !== 'true'; sift(); };
+    $('all').onclick = table; $('shut').onclick = () => $('table').close(); $('table').onclick = e => { if (e.target === $('table')) $('table').close(); };
+    document.addEventListener('keydown', e => {
+        if (e.ctrlKey || e.metaKey || e.altKey || $('table').open || !$('brush').hidden || /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || $('go').disabled) return;
+        if (e.key === 'g') { e.preventDefault(); table(); }
+        const way = {ArrowLeft: -1, ArrowRight: 1}[e.key], next = way && known[known.findIndex(p => p.name === shown) + way];
+        if (next && !first) { e.preventDefault(); look(next); }
+    });
     // the words of a picture, to use them again, and the way back to the picture before it
     async function tell(name) {
         telling = name; $('story').replaceChildren();
@@ -276,8 +331,7 @@
         const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick: () => { if (!$('go').disabled && !$('prompt').readOnly) onclick(); }});
         $('story').append(Object.assign(document.createElement('span'), {textContent: words, title: words}));
         if (there) $('story').append(button('Show the one before', async () => {
-            const known = (await (await fetch('api/pictures')).json()).find(p => p.name === from);
-            open(from, known?.changeable, known?.small);
+            const before = known.find(p => p.name === from); if (before) look(before);
         }));
         if (!from) $('story').append(button('Use again', () => {
             const now = $('prompt').value;
@@ -376,7 +430,7 @@
     };
     let order = null;
     $('stop').onclick = () => { $('stop').disabled = true; $('stop').textContent = 'Stopping'; fetch('api/stop/' + order.id, {method: 'POST'}); };
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement && !$('stop').hidden && !$('stop').disabled) $('stop').click(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('table').open && !document.fullscreenElement && !$('stop').hidden && !$('stop').disabled) $('stop').click(); });
     async function make(wanted) {
         order = {...wanted, id: Date.now() + '-' + Math.random().toString(36).slice(2)};
         const keys = document.activeElement === $('go'), small = little;
@@ -411,7 +465,7 @@
                 const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick});
                 $('status').replaceChildren(end.seconds + ' s', ...(CLIP ? [Object.assign(button('Save film', e => save(pictures, e.target)), {className: 'main'})] : []), button(still ? 'Play' : 'Pause', e => { if (reel) e.target.textContent = (reel.on = !reel.on) ? 'Pause' : 'Play'; }), button('Full screen', () => $('print').requestFullscreen()));
             } else if (order.count) { choose(); $('status').textContent = end.seconds + ' s. Choose a draft.'; } else {
-                show($('sharp'), 'api/picture/' + end.file, false); pair(earlier); changeable(end.file); $('how').value = '';
+                show($('sharp'), 'api/picture/' + end.file, false); shown = end.file; pair(earlier); changeable(end.file); $('how').value = '';
                 saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed, order.from ? little && !order.larger : order.size < 1024, true);
             }
             wall();
