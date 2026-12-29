@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
@@ -34,7 +35,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 
-/** One picture after another. The three networks take turns on the GPU, since they do not fit together in 8 GB. */
+/** One picture after another. The networks take turns on the GPU, since they do not fit together in 8 GB. */
 @ApplicationScoped
 @jakarta.ws.rs.Path("/api")
 public class Studio {
@@ -45,6 +46,7 @@ public class Studio {
     private static final Pattern REFUSED = Pattern.compile("\\b(nude|nudes|naked|nsfw|porn\\w*|sex|sexy|sexual\\w*|erotic\\w*|topless|hentai|genital\\w*|lingerie|undress\\w*)\\b", Pattern.CASE_INSENSITIVE);
 
     private static final String GPU = gpu();
+    private static final boolean ENLARGES = !Mac.HERE && !GPU.isEmpty();
 
     /** The name of the NVIDIA GPU as the driver tells it, or of the chip of a Mac, or nothing. */
     private static String gpu() {
@@ -93,8 +95,16 @@ public class Studio {
         }
     }
 
-    /** What the page asks for until it may paint. */
-    public record Status(boolean ready, String text, String problem, String gpu) {
+    /**
+     * What the page asks for until it may paint.
+     *
+     * @param enlarges whether this computer can make a finished picture larger; that was written for GPUs of NVIDIA
+     */
+    public record Status(boolean ready, String text, String problem, String gpu, boolean enlarges) {
+
+        Status(boolean ready, String text, String problem) {
+            this(ready, text, problem, GPU, ENLARGES);
+        }
     }
 
     private final Monitor monitor;
@@ -104,7 +114,7 @@ public class Studio {
         monitor.pictures(waiting);
     }
 
-    private volatile Status status = new Status(false, "Starting", "", GPU);
+    private volatile Status status = new Status(false, "Starting", "");
 
     void start(@Observes StartupEvent event) {
         Thread.ofPlatform().name("downloads").daemon().start(() -> {
@@ -112,14 +122,14 @@ public class Studio {
                 String missing = Needs.missing();
                 if (!missing.isEmpty()) {
                     LOG.error(missing);
-                    status = new Status(false, "", missing, GPU);
+                    status = new Status(false, "", missing);
                     return;
                 }
                 download();
-                status = new Status(true, "", "", GPU);
+                status = new Status(true, "", "");
             } catch (IOException | InterruptedException e) {
                 LOG.error("No download", e);
-                status = new Status(false, "", "The download failed: " + e.getMessage() + ". Start Darkroom again to continue it.", GPU);
+                status = new Status(false, "", "The download failed: " + e.getMessage() + ". Start Darkroom again to continue it.");
             }
         });
     }
@@ -140,7 +150,7 @@ public class Studio {
                 double seconds = (now - start[0]) / 1e9;
                 double left = (all - have) * seconds / Math.max(1, have - start[1]);
                 String time = seconds < 5 ? "" : left < 90 ? ", about a minute left" : ", about " + Math.round(left / 60) + " minutes left";
-                status = new Status(false, String.format(java.util.Locale.ROOT, "Downloading the networks, only this once: %.1f of %.1f GB%s", have / 1e9, all / 1e9, time), "", GPU);
+                status = new Status(false, String.format(java.util.Locale.ROOT, "Downloading the networks, only this once: %.1f of %.1f GB%s", have / 1e9, all / 1e9, time), "");
             });
             done += file.size();
         }
@@ -201,21 +211,92 @@ public class Studio {
         boolean moss = "moss".equals(order.painter()) && earlier == null;
         int count = Math.clamp(order.count() == null ? 1 : order.count(), 1, 4);
         var job = new Job(prompt, earlier, before, order.from(), larger, frame, seed, earlier == null ? count : 1, moss, order.id(), share, order.to(), share == null ? null : Repaint.window(share, frame));
-        if (closing.get()) {
-            return Multi.createFrom().item(problem("Darkroom is closing."));
-        }
-        if (!status.ready()) {
-            return Multi.createFrom().item(problem("The networks are not here yet."));
-        }
         if (prompt.isEmpty() || prompt.length() > 1500) {
             return Multi.createFrom().item(problem("Describe the picture in up to 1500 letters."));
         }
         if (refused(prompt)) {
             return Multi.createFrom().item(problem("Darkroom does not make sexual pictures."));
         }
+        double needed = frame.patches() <= 32 * 32 ? 4.0 : earlier != null && order.to() == null && job.window() == null && !JitnnRuntime.onCuda() ? 6.2 : 5.6;
+        return queue(order.id(), seed, moss ? new Download("MOSS-Image", Files.TO_PAINT_WITH_MOSS) : null, needed, tell -> work(job, tell));
+    }
+
+    /**
+     * @param from  the picture to make larger
+     * @param times 2 or 4
+     * @param id    as in {@link Order}
+     */
+    public record Larger(String from, int times, String id) {
+    }
+
+    /** Makes a finished picture larger, with finer detail. The result keeps no patches, so it cannot be changed. */
+    @POST
+    @jakarta.ws.rs.Path("enlarge")
+    @Produces("application/x-ndjson")
+    public Multi<News> enlarge(Larger order) {
+        Print.Made made;
+        try {
+            made = Print.made(GALLERY.resolve(order.from() != null && named(order.from()) ? order.from() : ""));
+        } catch (IOException e) {
+            return Multi.createFrom().item(problem("This picture is no longer in the gallery."));
+        }
+        if (!ENLARGES) {
+            return Multi.createFrom().item(problem("Enlarging needs a GPU of NVIDIA."));
+        }
+        if (order.times() != 2 && order.times() != 4 || !Enlargement.fits(made.frame().height(), made.frame().width(), order.times())) {
+            return Multi.createFrom().item(problem("This picture cannot be made that large."));
+        }
+        double needed = Enlargement.fits(made.frame().height(), made.frame().width(), 2 * order.times()) ? 4.0 : 5.6;
+        return queue(order.id(), made.seed(), new Download("the enlarger", Files.TO_ENLARGE), needed, tell -> enlarge(order, made, tell));
+    }
+
+    private void enlarge(Larger order, Print.Made made, Consumer<News> tell) throws IOException {
+        long start = System.nanoTime();
+        BufferedImage picture = javax.imageio.ImageIO.read(GALLERY.resolve(order.from()).toFile());
+        BufferedImage large = new Enlargement(Files.ENLARGER.path(), Files.SCANNER.path()).enlarge(picture, order.times(),
+                (stage, share) -> tell.accept(new News(stage, (int) (share * 6), since(start), null, null, made.seed(), null)));
+        String name = System.currentTimeMillis() + "-" + made.seed() + ".png";
+        Print.write(large, GALLERY.resolve(name), Story.of(made).words() + " (an enlargement of " + order.from() + ")", made.seed(),
+                (made.moss() ? Print.MOSS : Print.FLUX) + ", enlarged with Kandinsky ImageSR 2.0 Flash");
+        System.gc(); // the weights lie outside the heap, and go when the collector finds that nobody holds them
+        monitor.took("enlarge", "jitNN", "GPU", System.nanoTime() - start);
+        tell.accept(new News("Done", 6, since(start), null, name, made.seed(), null));
+        LOG.infof("%d x %d from %s in %.1f s", large.getWidth(), large.getHeight(), order.from(), since(start));
+    }
+
+    /** What the thread of the GPU does, telling the page how far it is. */
+    private interface Work {
+
+        void with(Consumer<News> tell) throws IOException;
+    }
+
+    /** Files that come when they are first needed, and what the page calls them. */
+    private record Download(String name, java.util.List<Files> files) {
+    }
+
+    /**
+     * Work for the GPU, which does one thing after another.
+     *
+     * @param id       to stop it by
+     * @param download what must be there first, or null
+     * @param needed   how many GB of the GPU's memory must be free
+     */
+    private Multi<News> queue(String id, long seed, Download download, double needed, Work work) {
+        if (closing.get()) {
+            return Multi.createFrom().item(problem("Darkroom is closing."));
+        }
+        if (!status.ready()) {
+            return Multi.createFrom().item(problem("The networks are not here yet."));
+        }
         return Multi.createFrom().<News>emitter(emitter -> {
-            if (moss && !Files.TO_PAINT_WITH_MOSS.stream().allMatch(Files::there)) {
-                Thread.ofPlatform().name("moss").daemon().start(() -> fetchMoss(job, emitter));
+            BooleanSupplier stopped = () -> closing.get() || id != null && unwanted.contains(id);
+            if (download != null && !download.files().stream().allMatch(Files::there)) {
+                // other work can go on meanwhile
+                Thread.ofPlatform().name("download").daemon().start(() -> {
+                    fetch(download, () -> emitter.isCancelled() || stopped.getAsBoolean(), seed, emitter::emit);
+                    unwanted.remove(String.valueOf(id));
+                    emitter.complete();
+                });
                 return;
             }
             if (waiting.getAndIncrement() > 0) {
@@ -225,14 +306,14 @@ public class Studio {
                 try {
                     if (!emitter.isCancelled()) {
                         Consumer<News> tell = news -> {
-                            if (closing.get() || job.id() != null && unwanted.contains(job.id())) {
+                            if (stopped.getAsBoolean()) {
                                 throw new Stopped();
                             }
                             emitter.emit(news);
                         };
-                        room(job, tell);
+                        room(needed, seed, tell);
                         try {
-                            work(job, tell);
+                            work.with(tell);
                         } catch (Stopped e) {
                             throw e;
                         } catch (RuntimeException e) {
@@ -241,8 +322,8 @@ public class Studio {
                             }
                             LOG.warn("The GPU was full; trying once more");
                             forget();
-                            room(job, tell);
-                            work(job, tell);
+                            room(needed, seed, tell);
+                            work.with(tell);
                         }
                     }
                 } catch (Stopped e) {
@@ -253,9 +334,7 @@ public class Studio {
                     forget();
                     emitter.emit(problem(full(e) ? "The GPU has too little free memory. Close other programs that use it, or choose a smaller size." : "That did not work: " + e.getMessage()));
                 } finally {
-                    if (job.id() != null) {
-                        unwanted.remove(job.id());
-                    }
+                    unwanted.remove(String.valueOf(id));
                     waiting.decrementAndGet();
                     emitter.complete();
                 }
@@ -296,29 +375,26 @@ public class Studio {
         });
     }
 
-    /** The second painter comes when it is first chosen. The other one can work meanwhile. */
-    private void fetchMoss(Job job, io.smallrye.mutiny.subscription.MultiEmitter<? super News> emitter) {
+    private static void fetch(Download download, BooleanSupplier stopped, long seed, Consumer<News> tell) {
         try {
-            long all = Files.TO_PAINT_WITH_MOSS.stream().mapToLong(Files::size).sum();
+            long all = download.files().stream().mapToLong(Files::size).sum();
             long[] done = {0};
-            for (Files file : Files.TO_PAINT_WITH_MOSS) {
+            for (Files file : download.files()) {
                 file.get(part -> {
-                    if (emitter.isCancelled() || job.id() != null && unwanted.contains(job.id())) {
+                    if (stopped.getAsBoolean()) {
                         throw new Stopped();
                     }
-                    emitter.emit(new News(String.format(java.util.Locale.ROOT, "Downloading MOSS-Image, only this once: %.1f of %.1f GB", (done[0] + part * file.size()) / 1e9, all / 1e9), 0, 0, null, null, job.seed(), null));
+                    tell.accept(new News(String.format(java.util.Locale.ROOT, "Downloading %s, only this once: %.1f of %.1f GB", download.name(), (done[0] + part * file.size()) / 1e9, all / 1e9), 0, 0, null, null, seed, null));
                 });
                 done[0] += file.size();
             }
-            emitter.emit(new News("Downloaded", 0, 0, null, null, job.seed(), null));
+            tell.accept(new News("Downloaded", 0, 0, null, null, seed, null));
         } catch (Stopped e) {
-            unwanted.remove(String.valueOf(job.id()));
-            emitter.emit(new News("Stopped", 0, 0, null, null, job.seed(), null));
+            tell.accept(new News("Stopped", 0, 0, null, null, seed, null));
         } catch (Exception e) {
             LOG.error("No download", e);
-            emitter.emit(problem("The download failed: " + e.getMessage() + ". Try again to continue it."));
+            tell.accept(problem("The download failed: " + e.getMessage() + ". Try again to continue it."));
         }
-        emitter.complete();
     }
 
     @GET
@@ -346,12 +422,12 @@ public class Studio {
 
     /**
      * @param words what the picture was made from
-     * @param from  the picture before this one, if this is a change or a larger print of it
+     * @param from  the picture before this one, if this is a change, a larger print or an enlargement of it
      * @param there whether that picture is still in the gallery
      */
     public record Story(String words, long seed, int width, int height, String from, boolean there, boolean moss) {
 
-        private static final Pattern FROM = Pattern.compile("(.*) \\(a (?:change|larger print) of ([0-9a-z-]+\\.png)\\)", Pattern.DOTALL);
+        private static final Pattern FROM = Pattern.compile("(.*) \\(an? (?:change|larger print|enlargement) of ([0-9a-z-]+\\.png)\\)", Pattern.DOTALL);
 
         static Story of(Print.Made made) {
             var from = FROM.matcher(made.words());
@@ -536,11 +612,11 @@ public class Studio {
     }
 
     /** Waits up to a minute for other programs to leave the GPU, then lets the picture try. */
-    private void room(Job job, Consumer<News> tell) {
-        double needed = (job.frame().patches() <= 32 * 32 ? 4.0 : job.earlier() != null && job.to() == null && job.window() == null && !JitnnRuntime.onCuda() ? 6.2 : 5.6) * (1 << 30);
+    private void room(double gigabytes, long seed, Consumer<News> tell) {
+        double needed = gigabytes * (1 << 30);
         for (int i = 0; i < 60 && !closing.get() && monitor.free() < needed; i++) {
             if (i == 0) {
-                tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, job.seed(), null));
+                tell.accept(new News("Waiting for another program to leave the GPU", 0, 0, null, null, seed, null));
             }
             try {
                 Thread.sleep(1000);
@@ -708,7 +784,7 @@ public class Studio {
             }
             String name = System.currentTimeMillis() + "-" + seed + ".png";
             String from = job.from() == null ? "" : job.larger() ? " (a larger print of " + job.from() + ")" : " (a change of " + job.from() + ")";
-            Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed, job.moss());
+            Print.write(image, GALLERY.resolve(name), job.prompt() + from, seed, job.moss() ? Print.MOSS : Print.FLUX);
             keep(painted[draft], name);
             // "add a second moon" must not add a third one to the larger print
             java.nio.file.Files.writeString(wordsOf(name), job.from() == null || job.larger() ? job.prompt() : SAME);

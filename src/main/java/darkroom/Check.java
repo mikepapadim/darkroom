@@ -102,18 +102,15 @@ final class Check {
                 case "enlarge" -> { // from 256 x 384 to 512 x 768, against check/ref/enlarge.py
                     int rows = 512, cols = 768;
                     float[] large = numbers("enlarge/large.bin");
-                    for (int i = 0; i < large.length; i++) {
-                        large[i] = 2 * large[i] - 1;
-                    }
                     long began = System.nanoTime();
-                    float[] points = new Scanner(MOSS.resolve("flux-1-vae.safetensors")).scan(new float[][] {large}, rows, cols)[0];
+                    float[] points = new Scanner(Files.SCANNER.path()).scan(new float[][] {large}, rows, cols)[0];
                     float[] scaled = points.clone();
                     for (int i = 0; i < points.length; i++) {
                         scaled[i] *= .3611f;
                     }
                     System.out.printf("scanned, %.1f s%n", (System.nanoTime() - began) / 1e9);
                     compare("points", scaled, numbers("enlarge/points.bin"), 0, points.length);
-                    var enlarger = new Enlarger(MOSS.resolve("Kandinsky-ImageSR-2.0-Flash-Q8_0.gguf"));
+                    var enlarger = new Enlarger(Files.ENLARGER.path());
                     float[] sharp = null;
                     for (int i = 0; i < 2; i++) {
                         began = System.nanoTime();
@@ -128,12 +125,12 @@ final class Check {
                         clean[i] /= .3611f;
                     }
                     var pixels = new float[1][];
-                    new Developer(MOSS.resolve("flux-1-vae.safetensors")).developPoints(new float[][] {clean}, rows / 8, cols / 8, (_, developed) -> pixels[0] = developed);
+                    new Developer(Files.SCANNER.path()).developPoints(new float[][] {clean}, rows / 8, cols / 8, (_, developed) -> pixels[0] = developed);
                     for (int i = 0; i < pixels[0].length; i++) {
                         pixels[0][i] = (Math.clamp(pixels[0][i], -1f, 1f) + 1) / 2;
                     }
                     compare("pixels", pixels[0], numbers("enlarge/pixels.bin"), 0, pixels[0].length);
-                    float[] small = colours(javax.imageio.ImageIO.read(NUMBERS.resolve("enlarge/small.png").toFile()));
+                    float[] small = Enlargement.colours(javax.imageio.ImageIO.read(NUMBERS.resolve("enlarge/small.png").toFile()));
                     float[] plain = Enlargement.plain(small, rows / 2, cols / 2, 2);
                     compare("plain", plain, numbers("enlarge/large.bin"), 0, plain.length);
                     float[] end = numbers("enlarge/pixels.bin");
@@ -143,12 +140,12 @@ final class Check {
                 case "enlarge-picture" -> { // a whole picture, as the app would make it: -Din, -Dtimes, -Dout, -Druns; with -Djitnn.profile=true, also the time of each operation
                     var image = javax.imageio.ImageIO.read(new java.io.File(System.getProperty("in")));
                     int times = Integer.getInteger("times", 2);
-                    float[] large = null;
+                    java.awt.image.BufferedImage large = null;
                     for (int run = 0; run < Integer.getInteger("runs", 1); run++) {
                         long[] began = {System.nanoTime()};
                         String[] last = {""};
-                        large = new Enlargement(MOSS.resolve("Kandinsky-ImageSR-2.0-Flash-Q8_0.gguf"), MOSS.resolve("flux-1-vae.safetensors"))
-                                .enlarge(colours(image), image.getHeight(), image.getWidth(), times, (what, share) -> {
+                        large = new Enlargement(Files.ENLARGER.path(), Files.SCANNER.path())
+                                .enlarge(image, times, (what, share) -> {
                                     if (!what.equals(last[0])) {
                                         System.out.printf("%.1f s: %s, %d MB between the layers before%n", (System.nanoTime() - began[0]) / 1e9, what, ai.beestream.jitnn.JitnnRuntime.lastIntermediateBytes() >> 20);
                                         ai.beestream.jitnn.JitnnRuntime.kernelBreakdown().entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1])).limit(12)
@@ -158,10 +155,9 @@ final class Check {
                                 });
                         System.out.printf("%.1f s in all%n", (System.nanoTime() - began[0]) / 1e9);
                     }
-                    for (int i = 0; i < large.length; i++) {
-                        large[i] = 2 * large[i] - 1;
-                    }
-                    javax.imageio.ImageIO.write(Print.image(large, new Frame(image.getHeight() * times / 16, image.getWidth() * times / 16)), "png", new java.io.File(System.getProperty("out")));
+                    long writing = System.nanoTime();
+                    Print.write(large, Path.of(System.getProperty("out")), "", 0, Print.FLUX);
+                    System.out.printf("%.2f s to write it%n", (System.nanoTime() - writing) / 1e9);
                 }
                 case "moss-text" -> {
                     var reader = new MossReader(MOSS.resolve("Qwen3.5-9B-Q4_K_M.gguf"));
@@ -243,15 +239,6 @@ final class Check {
     }
 
     /** [3, rows, cols] from 0 to 1. */
-    private static float[] colours(java.awt.image.BufferedImage image) {
-        int all = image.getWidth() * image.getHeight();
-        int[] rgb = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
-        var colours = new float[3 * all];
-        for (int i = 0; i < colours.length; i++) {
-            colours[i] = (rgb[i % all] >> 16 - i / all * 8 & 255) / 255f;
-        }
-        return colours;
-    }
 
     private static Painter painter() throws IOException {
         return new Painter(Files.PAINTER.path());

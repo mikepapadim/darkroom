@@ -40,7 +40,7 @@
     #print:fullscreen { border-radius: 0; background: #000; } #print:fullscreen img { object-fit: contain; }
     #steps { display: flex; gap: 5px; width: min(100%, calc((100dvh - 326px) * var(--shape, 1))); min-width: min(100%, 340px * var(--shape, 1)); visibility: hidden; } .working #steps { visibility: visible; } #steps i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff2e; } #steps i.done { background: var(--red); } #steps i.now { background: var(--red); animation: breathe 1.1s ease-in-out infinite alternate; }
     @keyframes breathe { from { opacity: .3; } }
-    #status { min-height: 38px; display: flex; gap: 14px; align-items: center; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; } #status .main { background: var(--red) !important; color: #1b0502; font-weight: 800 !important; } #status a, #status button { background: var(--raised); padding: 8px 16px; border-radius: 99px; font-size: 14px; font-weight: 600; } #status a:hover, #status button:hover { background: #3a2a25; }
+    #status { min-height: 38px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; } #status .main { background: var(--red) !important; color: #1b0502; font-weight: 800 !important; } #status a, #status button { background: var(--raised); padding: 8px 16px; border-radius: 99px; font-size: 14px; font-weight: 600; } #status a:hover, #status button:hover { background: #3a2a25; } #status button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--red); }
     #story { display: flex; gap: 10px; align-items: center; justify-content: center; width: min(100%, 620px); min-height: 20px; margin: -6px 0; font-size: 14px; color: var(--dim); } #story span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #story button { flex: none; background: none; padding: 0; border-radius: 4px; color: #ffb39f; font-weight: 600; } #story button:hover { color: #fff; } .working #story { visibility: hidden; }
     #change { display: flex; gap: 6px; width: min(100%, 620px); background: var(--panel); border-radius: 18px; padding: 6px; } #change[hidden] { display: none; } #change:focus-within { box-shadow: 0 0 0 2px var(--red); }
     #how { flex: 1; background: none; padding: 9px 12px; font-size: 16px; } #how:focus-visible { outline: 0; } #apply { background: var(--red); color: #1b0502; font-weight: 800; padding: 0 18px; border-radius: 13px; white-space: nowrap; }
@@ -49,8 +49,10 @@
     #sheet button { position: relative; padding: 0; border-radius: 14px; overflow: hidden; background: var(--panel); } #sheet button:disabled { opacity: 1; } #sheet button:hover:enabled, #sheet button:focus-visible { outline: 3px solid var(--red); outline-offset: -3px; } #paper #sheet img { opacity: 1; }
     #sheet button::after { content: ""; position: absolute; inset: 0; background: #ff2a10; mix-blend-mode: multiply; opacity: 0; transition: opacity .9s; } #sheet .wet::after { opacity: .55; }
     /* before and after: the earlier picture lies on top, cut at the handle */
-    #paper #before { transition: none; clip-path: inset(0 calc(100% - var(--at, 50%)) 0 0); } #slide { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: ew-resize; } #slide[hidden] { display: none; }
+    #paper #before { transition: none; clip-path: inset(0 calc(100% - var(--cut, 50%)) 0 0); } #slide { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: ew-resize; } #slide[hidden] { display: none; }
     #print.pair::before { content: ""; z-index: 2; inset: 0 auto 0 calc(var(--at, 50%) - 1.5px); width: 3px; background: #fff; box-shadow: 0 0 14px #0009; pointer-events: none; } #slide:focus-visible { outline: 0; opacity: 0; } #print:has(#slide:focus-visible) { outline: 2px solid var(--red); outline-offset: 2px; }
+    /* a close look: one pixel of the picture for each of the screen, around the pointer */
+    #print.near img { transform: scale(var(--near)); transform-origin: var(--x) var(--y); } #print.near { cursor: move; touch-action: none; }
     /* a film from one picture to another */
     #reel { position: absolute; inset: 0; width: 100%; height: 100%; } #reel[hidden] { display: none; } #print:fullscreen #reel { object-fit: contain; }
     /* all pictures on one table */
@@ -156,15 +158,35 @@
         for (const other of [$('rough'), $('sharp')]) other.classList.toggle('on', other === img);
         img.onload = () => shape(img.naturalWidth / img.naturalHeight);
         img.src = src;
-        if (!wet) { $('glow').src = src; $('glow').classList.add('on'); }
+        if (!wet) { near(false); $('glow').src = src.replace('/picture/', '/small/'); $('glow').classList.add('on'); }
     }
     // the earlier picture and the changed one, with a line to drag between them
     function pair(before) {
         $('reel').hidden = true; reel = null;
         $('print').classList.toggle('pair', !!before); $('before').classList.toggle('on', !!before); $('slide').hidden = !before;
-        if (before) { $('before').src = before; $('slide').value = 50; $('print').style.setProperty('--at', '50%'); }
+        if (before) { $('before').src = before; $('slide').value = 50; cut(); }
     }
-    $('slide').oninput = () => $('print').style.setProperty('--at', $('slide').value + '%');
+    // the line stays under the handle; the earlier picture is cut where the line is, also in a close look
+    let eye = null; // how close, and around which point, in percent
+    function cut() {
+        const at = +$('slide').value;
+        $('print').style.setProperty('--at', at + '%'); $('print').style.setProperty('--cut', (eye ? eye.x + (at - eye.x) / eye.near : at) + '%');
+    }
+    $('slide').oninput = cut;
+    function near(on) {
+        const box = $('print').getBoundingClientRect();
+        eye = on ? {near: Math.max(1, $('sharp').naturalWidth / box.width / devicePixelRatio), x: 50, y: 50} : null;
+        $('print').classList.toggle('near', on); aim();
+    }
+    function aim() {
+        if (eye) for (const [name, value] of [['--near', eye.near], ['--x', eye.x + '%'], ['--y', eye.y + '%']]) $('print').style.setProperty(name, value);
+        cut();
+    }
+    $('print').addEventListener('pointermove', e => {
+        if (!eye) return;
+        const box = $('print').getBoundingClientRect(), part = (v, from, all) => Math.min(100, Math.max(0, (v - from) / all * 100));
+        eye.x = part(e.clientX, box.left, box.width); eye.y = part(e.clientY, box.top, box.height); aim();
+    });
     // a film: the pictures on the way from one to another, with a short cross-fade from each to the next
     let reel = null;
     const HOLD = .9, NEXT = .5, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -243,7 +265,7 @@
         const canvas = $('paint'), {naturalWidth: w, naturalHeight: h} = $('sharp');
         $('mark').ariaPressed = on; canvas.hidden = $('brush').hidden = !on; $('erase').checked = false;
         $('how').placeholder = on ? 'What belongs there? Say nothing to take it away' : HOW; $('apply').textContent = on ? 'Paint it' : 'Change it';
-        if (on) { pair(null); canvas.width = w / FINE; canvas.height = h / FINE; }
+        if (on) { near(false); pair(null); canvas.width = w / FINE; canvas.height = h / FINE; }
     }
     $('mark').onclick = () => { if (!$('go').disabled) brush($('paint').hidden); };
     $('clear').onclick = () => $('paint').getContext('2d').clearRect(0, 0, $('paint').width, $('paint').height);
@@ -353,7 +375,21 @@
         if (small) more.push(Object.assign(document.createElement('button'), {className: 'main', textContent: 'Print it large', onclick: () => { if (!$('go').disabled) make({from: name, larger: true, seed: +/-(\d+)/.exec(name)[1]}); }}));
         if (drafts.includes(name)) more.push(Object.assign(document.createElement('button'), {textContent: 'All drafts', onclick: choose}));
         if (current === name || can) more.push(Object.assign(document.createElement('button'), {textContent: 'Film', title: 'Turn this picture into another one, and watch', onclick: () => { if (!$('go').disabled) pick(name); }}));
+        const enlarge = Object.assign(document.createElement('button'), {textContent: 'Enlarge', title: 'Two or four times as wide and as high, with finer detail', hidden: true, onclick: () => { if (!$('go').disabled) sizes(name, () => saved(url, name, text, small, can)); }});
+        const closer = Object.assign(document.createElement('button'), {textContent: 'Look closely', ariaPressed: false, hidden: true, onclick: () => { near(!eye); closer.ariaPressed = !!eye; }});
+        more.push(enlarge, closer);
+        $('sharp').decode().then(() => {
+            const pixels = $('sharp').naturalWidth * $('sharp').naturalHeight;
+            enlarge.hidden = !enlarges || !name || 4 * pixels > MOST; closer.hidden = pixels < 2 ** 21;
+        }, () => {});
         $('status').replaceChildren(text, ...more, a, Object.assign(document.createElement('button'), {textContent: 'Full screen', onclick: () => $('print').requestFullscreen()}));
+    }
+    // how much larger; the two answers take the place of the other buttons for a moment
+    const MOST = 2 ** 24; let enlarges = false;
+    function sizes(name, back) {
+        const {naturalWidth: w, naturalHeight: h} = $('sharp'), button = (textContent, onclick) => Object.assign(document.createElement('button'), {textContent, onclick});
+        const large = [2, 4].filter(times => w * h * times * times <= MOST).map(times => button(`${times}x, ${w * times} \u00d7 ${h * times}`, () => { if (!$('go').disabled) make({from: name, times}); }));
+        $('status').replaceChildren(...large, button('Back', back)); large[0].focus();
     }
     // lights up what is at work, and leaves the time it took
     let working, since;
@@ -410,16 +446,23 @@
         }, 1200);
     }
     $('prompt').addEventListener('input', soon);
-    // the line on the right shows who works for this picture: MOSS-Image has its words read on the CPU
-    function line(moss) {
-        const read = $('s-read'), paint = $('s-paint');
-        if (moss) $('s-describe').after(read); else paint.before(read);
-        read.href = moss ? $('s-describe').href : paint.href; read.querySelector('img').src = moss ? 'jinfer.png' : 'jitnn.svg'; read.querySelector('em').textContent = moss ? 'jinfer' : 'jitNN';
-        read.querySelector('em').nextSibling.textContent = moss ? ' Qwen3.5 9B' : ' Qwen3 4B'; paint.querySelector('em').nextSibling.textContent = moss ? ' MOSS-Image 5B' : ' FLUX.2 klein 4B';
+    // the line on the right shows who works for this picture: what each of the three steps is called, its library and its network
+    const WHO = {
+        flux: [['Read', 'jitNN', 'Qwen3 4B'], ['Paint', 'jitNN', 'FLUX.2 klein 4B'], ['Develop', 'jitNN', 'FLUX.2 decoder']],
+        moss: [['Read', 'jinfer', 'Qwen3.5 9B'], ['Paint', 'jitNN', 'MOSS-Image 5B'], ['Develop', 'jitNN', 'FLUX.2 decoder']],
+        enlarge: [['Scan', 'jitNN', 'FLUX.1 encoder'], ['Sharpen', 'jitNN', 'Kandinsky ImageSR 2B'], ['Develop', 'jitNN', 'FLUX.1 decoder']],
+    };
+    function line(who) {
+        ['s-read', 's-paint', 's-develop'].forEach((id, i) => {
+            const [name, library, network] = WHO[who][i], step = $(id), other = library === 'jinfer';
+            step.querySelector('strong').firstChild.data = name; step.querySelector('em').textContent = library; step.querySelector('em').nextSibling.data = ' ' + network;
+            step.querySelector('img').src = other ? 'jinfer.png' : 'jitnn.svg'; step.href = $(other ? 's-describe' : 's-develop').href;
+        });
+        if (WHO[who][0][1] === 'jinfer') $('s-describe').after($('s-read')); else $('s-paint').before($('s-read')); // on the CPU or the GPU
     }
     const store = v => { try { return v ? localStorage.setItem('painter', v) : localStorage.getItem('painter'); } catch (e) { return null; } };
-    $('painter').onchange = () => { store(chosen('painter')); if (!$('go').disabled) line(chosen('painter') === 'moss'); };
-    if (store() === 'moss') { document.querySelector('[name=painter][value=moss]').checked = true; line(true); }
+    $('painter').onchange = () => { store(chosen('painter')); if (!$('go').disabled) line(chosen('painter')); };
+    if (store() === 'moss') { document.querySelector('[name=painter][value=moss]').checked = true; line('moss'); }
     $('size').onchange = () => $('go').textContent = document.querySelector('[name=size]:checked').value === '4' ? 'Make four drafts' : 'Make the picture';
     $('change').onsubmit = e => {
         e.preventDefault();
@@ -433,9 +476,9 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('table').open && !document.fullscreenElement && !$('stop').hidden && !$('stop').disabled) $('stop').click(); });
     async function make(wanted) {
         order = {...wanted, id: Date.now() + '-' + Math.random().toString(36).slice(2)};
-        const keys = document.activeElement === $('go'), small = little;
+        const keys = document.activeElement === $('go'), small = little, could = current === order.from;
         $('go').hidden = true; $('stop').hidden = $('stop').disabled = false; $('stop').textContent = 'Stop'; if (keys) $('stop').focus();
-        const began = performance.now(); let now = 'Starting'; line(order.painter === 'moss');
+        const began = performance.now(); let now = 'Starting'; line(order.times ? 'enlarge' : order.painter || 'flux');
         $('go').disabled = $('describe').disabled = true;
         const earlier = order.from && 'api/picture/' + order.from; pair(null); brush(false); pick(null); $('mark').disabled = true; tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
         if (!earlier) for (const img of [$('rough'), $('sharp')]) img.classList.remove('on'); // a change starts from the picture you see
@@ -443,7 +486,7 @@
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
         try {
             const seed = $('seed').value.trim();
-            const answer = await fetch('api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({seed: /^\d+$/.test(seed) ? +seed : null, ...order})});
+            const answer = await fetch(order.times ? 'api/enlarge' : 'api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({seed: /^\d+$/.test(seed) ? +seed : null, ...order})});
             let end, stopped; const between = [];
             await lines(answer, news => {
                 if (news.problem) throw new Error(news.problem);
@@ -451,8 +494,8 @@
                 if (order.to && news.preview && news.stage !== 'Painting') { between[news.draft] = news.preview; if (news.stage === 'Done') end = news; }
                 const which = order.count ? ' draft ' + (news.draft + 1) : order.to ? ' picture ' + (news.draft + 1) + ' of 7' : '';
                 now = order.to && news.stage === 'Painting' ? news.stage + which : news.stage === 'Painting' ? 'Painting' + which + ', step ' + Math.min(4, news.step + 1) + ' of 4' : news.stage === 'Developing' ? news.stage + which : news.stage;
-                if (news.stage !== 'Developed') work({'Reading your words': 's-read', 'Painting': 's-paint', 'Developing': 's-develop'}[news.stage] || null);
-                progress(news.stage === 'Painting' ? 1 + (order.to ? Math.floor(news.draft / 2) : order.count ? news.draft : Math.min(3, news.step)) : {'Reading your words': 0, 'Developing': 5, 'Developed': 5}[news.stage] ?? -1);
+                if (news.stage !== 'Developed') work({'Reading your words': 's-read', 'Scanning': 's-read', 'Painting': 's-paint', 'Sharpening': 's-paint', 'Developing': 's-develop'}[news.stage] || null);
+                progress(order.times ? news.step || (news.stage === 'Scanning' ? 0 : -1) : news.stage === 'Painting' ? 1 + (order.to ? Math.floor(news.draft / 2) : order.count ? news.draft : Math.min(3, news.step)) : {'Reading your words': 0, 'Developing': 5, 'Developed': 5}[news.stage] ?? -1);
                 if (news.preview) order.count ? draft(news.draft, news.preview, true) : show($('rough'), news.preview, true);
                 if (news.file) { end = news; if (order.count) { draft(news.draft, 'api/picture/' + news.file, false); drafts[news.draft] = news.file; } }
             });
@@ -465,17 +508,17 @@
                 const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick});
                 $('status').replaceChildren(end.seconds + ' s', ...(CLIP ? [Object.assign(button('Save film', e => save(pictures, e.target)), {className: 'main'})] : []), button(still ? 'Play' : 'Pause', e => { if (reel) e.target.textContent = (reel.on = !reel.on) ? 'Pause' : 'Play'; }), button('Full screen', () => $('print').requestFullscreen()));
             } else if (order.count) { choose(); $('status').textContent = end.seconds + ' s. Choose a draft.'; } else {
-                show($('sharp'), 'api/picture/' + end.file, false); shown = end.file; pair(earlier); changeable(end.file); $('how').value = '';
-                saved('api/picture/' + end.file, end.file, end.seconds + ' s, seed ' + end.seed, order.from ? little && !order.larger : order.size < 1024, true);
+                show($('sharp'), 'api/picture/' + end.file, false); shown = end.file; pair(earlier); changeable(order.times ? null : end.file); $('how').value = '';
+                saved('api/picture/' + end.file, end.file, end.seconds + (order.times ? ' s' : ' s, seed ' + end.seed), order.from ? small && !order.larger && !order.times : order.size < 1024, !order.times);
             }
             wall();
         } catch (e) {
             clearInterval(clock);
             $('status').textContent = e.message; lay(0); $('paper').classList.remove('wet');
-            if (earlier) { open(order.from, true, small); $('status').prepend(e.message); } else { $('rough').classList.remove('on'); wall(); }
+            if (earlier) { open(order.from, could, small); $('status').prepend(e.message); } else { $('rough').classList.remove('on'); wall(); }
         }
         const back = document.activeElement === $('stop'); $('stop').hidden = true; $('go').hidden = false;
-        work(null); line(chosen('painter') === 'moss'); document.body.classList.remove('working');
+        work(null); document.body.classList.remove('working');
         $('go').disabled = $('describe').disabled = $('apply').disabled = $('mark').disabled = false; if (back) $('go').focus();
     }
     // ends the program; during a picture or a description it asks once more, on the button itself
@@ -563,6 +606,7 @@
             $('status').textContent = s.problem || s.text;
             if (s.problem) return;
         }
+        enlarges = s.enlarges;
         if (s.gpu) $('card').textContent = s.gpu.replace('NVIDIA GeForce ', '');
         if ($('go').disabled) { $('go').disabled = false; $('status').textContent = ''; }
     })();

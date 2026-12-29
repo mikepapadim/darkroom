@@ -1,5 +1,6 @@
 package darkroom;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -17,6 +18,8 @@ final class Enlargement {
     /** The autoencoder works on tiles of this many pixels at most, which overlap by so many. */
     private static final int TILE = 1120;
     private static final int OVERLAP = 128;
+    /** 4096 x 4096 pixels, the most that fits on a GPU with 8 GB. */
+    private static final long MOST = 1 << 24;
     /** A point is this many pixels wide. */
     private static final int POINT = 8;
     private static final int COLOURS = 3;
@@ -37,8 +40,16 @@ final class Enlargement {
         this.autoencoder = autoencoder;
     }
 
-    float[] enlarge(float[] picture, int rows, int cols, int times, Progress progress) throws IOException {
-        progress.now("scan", 0);
+    /** Whether a picture of this size is small enough to be made so many times as wide and as high. */
+    static boolean fits(int rows, int cols, int times) {
+        return (long) rows * cols * times * times <= MOST;
+    }
+
+    BufferedImage enlarge(BufferedImage image, int times, Progress progress) throws IOException {
+        int rows = image.getHeight();
+        int cols = image.getWidth();
+        float[] picture = colours(image);
+        progress.now("Scanning", 0);
         int high = rows * times;
         int wide = cols * times;
         float[] plain = plain(picture, rows, cols, times);
@@ -49,16 +60,27 @@ final class Enlargement {
         try {
             enlarger.readAhead();
             points = scan(pad(plain, high, wide, paddedRows, paddedCols), paddedRows, paddedCols);
-            progress.now("sharpen", .2);
+            progress.now("Sharpening", .2);
             points = enlarger.sharpen(points, paddedRows / POINT, paddedCols / POINT, Enlarger.strength(times));
         } finally {
             enlarger.release();
             JitnnRuntime.reset();
         }
-        progress.now("develop", .4);
+        progress.now("Developing", .4);
         float[] sharp = develop(points, paddedRows, paddedCols, high, wide, progress);
         colour(sharp, plain, high, wide);
-        return sharp;
+        IntStream.range(0, sharp.length).parallel().forEach(i -> sharp[i] = 2 * sharp[i] - 1);
+        return Print.image(sharp, new Frame(high / Frame.PATCH, wide / Frame.PATCH));
+    }
+
+    static float[] colours(BufferedImage image) {
+        int all = image.getWidth() * image.getHeight();
+        int[] rgb = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+        var colours = new float[3 * all];
+        for (int i = 0; i < colours.length; i++) {
+            colours[i] = (rgb[i % all] >> 16 - i / all * 8 & 255) / 255f;
+        }
+        return colours;
     }
 
     private float[] scan(float[] picture, int rows, int cols) throws IOException {
@@ -90,7 +112,7 @@ final class Enlargement {
         var size = tiles.getFirst().points();
         new Developer(autoencoder).developPoints(pieces, size.rows(), size.cols(), (i, developed) -> {
             whole.add(developed, tiles.get(i));
-            progress.now("develop", .4 + .6 * (i + 1) / pieces.length);
+            progress.now("Developing", .4 + .6 * (i + 1) / pieces.length);
         });
         float[] picture = cut(whole.picture(), COLOURS, rows, cols, new Tile(0, 0, high, wide));
         IntStream.range(0, picture.length).parallel().forEach(i -> picture[i] = (picture[i] + 1) / 2);
