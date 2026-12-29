@@ -230,7 +230,12 @@ public class Studio {
                             }
                             emitter.emit(news);
                         };
-                        room(job, tell);
+                        if (!job.sketch()) {
+                            leave();
+                        }
+                        if (!staying) {
+                            room(job, tell);
+                        }
                         try {
                             work(job, tell);
                         } catch (Stopped e) {
@@ -246,7 +251,9 @@ public class Studio {
                         }
                     }
                 } catch (Stopped e) {
-                    JitnnRuntime.reset(); // the networks stay in the memory of the host
+                    if (!job.sketch()) {
+                        JitnnRuntime.reset(); // the networks stay in the memory of the host
+                    }
                     emitter.emit(new News("Stopped", 0, 0, null, null, seed, null));
                 } catch (Throwable e) {
                     LOG.error("No picture", e);
@@ -297,7 +304,7 @@ public class Studio {
         }
         gpu.execute(() -> {
             try {
-                if (waiting.get() == 0 && !closing.get() && mossReader == null && mossPainter == null && monitor.free() > 4.0 * (1 << 30)) {
+                if (waiting.get() == 0 && !closing.get() && mossReader == null && mossPainter == null && !staying && monitor.free() > 4.0 * (1 << 30)) {
                     read(prompt, false, 0, _ -> {
                     });
                 }
@@ -522,6 +529,68 @@ public class Studio {
         });
     }
 
+    /**
+     * Whether the networks were left on the GPU by a sketch. For its small picture all three fit there together, and the next sketch does not have to copy
+     * them. Only the thread of the GPU looks at this.
+     */
+    private boolean staying;
+    private long lastSketch;
+
+    /** Clears the GPU after sketches. */
+    private void leave() {
+        if (staying) {
+            staying = false;
+            if (developer != null) {
+                developer.leave();
+            }
+            JitnnRuntime.reset();
+        }
+    }
+
+    /** Clears the GPU for others when no sketch was made for a minute. */
+    private void leaveLater() {
+        lastSketch = System.nanoTime();
+        java.util.concurrent.CompletableFuture.delayedExecutor(61, TimeUnit.SECONDS).execute(() -> {
+            if (!closing.get()) {
+                gpu.execute(() -> {
+                    if (System.nanoTime() - lastSketch > 60_000_000_000L) {
+                        leave();
+                    }
+                });
+            }
+        });
+    }
+
+    private void sketch(Job job, Consumer<News> tell) throws IOException {
+        long start = System.nanoTime();
+        only(false);
+        staying = true;
+        leaveLater();
+        float[] read = read(job.prompt(), false, job.seed(), tell);
+        long began = System.nanoTime();
+        tell.accept(new News("Painting", 0, since(start), null, null, job.seed(), null));
+        if (painter == null) {
+            painter = new Painter(Files.PAINTER.path());
+        }
+        Tensor words = Tensor.persistent(Tensor.of(read, 1, PromptReader.LENGTH, read.length / PromptReader.LENGTH));
+        float[] painted;
+        try {
+            painted = paint(job, 0, words, null, start, tell);
+        } finally {
+            words.release();
+        }
+        monitor.took("paint", "jitNN", "GPU", System.nanoTime() - began);
+        if (developer == null) {
+            developer = new Developer(Files.DEVELOPER.path());
+        }
+        began = System.nanoTime();
+        tell.accept(new News("Developing", STEPS, since(start), null, null, job.seed(), null));
+        float[] pixels = developer.developAndStay(painted, job.frame().rows(), job.frame().cols());
+        monitor.took("develop", "jitNN", "GPU", System.nanoTime() - began);
+        sketches.put(job.id(), new Sketch(painted, job.frame(), job.prompt()));
+        tell.accept(new News("Done", STEPS, since(start), inline(Print.image(pixels, job.frame())), null, job.seed(), null));
+    }
+
     /** Two painters and their readers would fill 21 GB of the host's memory, so the one that is not wanted leaves. */
     private void only(boolean moss) {
         if (moss ? painter != null || reader != null : mossPainter != null || mossReader != null) {
@@ -532,6 +601,7 @@ public class Studio {
 
     /** After a failure, everything starts afresh. */
     private void forget() {
+        leave();
         if (reader != null) {
             reader.release();
         }
@@ -674,6 +744,10 @@ public class Studio {
     }
 
     private void work(Job job, Consumer<News> tell) throws IOException {
+        if (job.sketch()) {
+            sketch(job, tell);
+            return;
+        }
         long start = System.nanoTime();
         only(job.moss());
         if (job.to() != null) {
@@ -717,11 +791,6 @@ public class Studio {
         developer.develop(painted, job.frame().rows(), job.frame().cols(), (draft, pixels) -> {
             long seed = job.seed() + draft;
             BufferedImage image = Print.image(pixels, job.frame());
-            if (job.sketch()) {
-                sketches.put(job.id(), new Sketch(painted[draft], job.frame(), job.prompt()));
-                tell.accept(new News("Done", STEPS, since(start), inline(image), null, seed, null, draft));
-                return;
-            }
             if (job.share() != null) {
                 image = Repaint.join(javax.imageio.ImageIO.read(GALLERY.resolve(job.from()).toFile()), image, job.share(), job.frame());
             }
@@ -759,7 +828,9 @@ public class Studio {
                     reader = new PromptReader(Files.READER.path(), Files.TOKENIZER.path());
                 }
                 read = reader.read(prompt).toFloatArray();
-                JitnnRuntime.reset();
+                if (!staying) {
+                    JitnnRuntime.reset();
+                }
             }
             if (prompts.size() >= 16) {
                 prompts.clear();

@@ -102,12 +102,7 @@ final class Developer {
         }
         var middles = new float[pictures.length][];
         for (int i = 0; i < pictures.length; i++) {
-            float[] points = points(pictures[i], rows, cols);
-            middles[i] = Grad.inference(() -> {
-                Tensor p = conv(conv(Tensor.of(points, 1, 32, h, w), "post_quant_conv", 0), "decoder.conv_in", 1);
-                p = attention(residual(p, "decoder.mid_block.resnets.0."), "decoder.mid_block.attentions.0.");
-                return residual(p, "decoder.mid_block.resnets.1.");
-            }).toFloatArray();
+            middles[i] = middle(pictures[i], rows, cols);
         }
         JitnnRuntime.reset();
         var kept = new HashMap<String, Tensor>();
@@ -119,6 +114,22 @@ final class Developer {
         } finally {
             clear(kept);
         }
+    }
+
+    private final Map<String, Tensor> staying = new HashMap<>();
+
+    /** One small picture, after which the plans and the weights stay on the GPU for the next one, until {@link #leave}. */
+    float[] developAndStay(float[] patches, int rows, int cols) throws IOException {
+        if (JitnnRuntime.onMetal() || !ON_GPU) {
+            return develop(patches, rows, cols);
+        }
+        return onGpu(middle(patches, rows, cols), rows * 2, cols * 2, staying);
+    }
+
+    /** Before the GPU is cleared by somebody else. */
+    void leave() {
+        staying.values().forEach(Tensor::release);
+        staying.clear();
     }
 
     private static void clear(Map<String, Tensor> kept) {
@@ -151,6 +162,16 @@ final class Developer {
             }
         }
         return normalised(picture, "decoder.conv_norm_out", "decoder.conv_out").values();
+    }
+
+    /** The small part of the decoder, up to the first enlargement. */
+    private float[] middle(float[] patches, int rows, int cols) {
+        float[] points = points(patches, rows, cols);
+        return Grad.inference(() -> {
+            Tensor p = conv(conv(Tensor.of(points, 1, 32, rows * 2, cols * 2), "post_quant_conv", 0), "decoder.conv_in", 1);
+            p = attention(residual(p, "decoder.mid_block.resnets.0."), "decoder.mid_block.attentions.0.");
+            return residual(p, "decoder.mid_block.resnets.1.");
+        }).toFloatArray();
     }
 
     private float[] points(float[] patches, int rows, int cols) {
