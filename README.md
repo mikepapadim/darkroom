@@ -40,13 +40,25 @@ Four drafts of 512 x 512 took 23.7 to 24.0 s on an RTX 3070, a large print 16.3 
 
 Press "Make it 3D" under a finished picture. Its main thing comes off the paper in red light, gets its colours, and you can walk around it.
 
-@@CLIP@@
+![A rusty toy robot, an old fisherman in a yellow raincoat and a red convertible: each print glows red, the thing rises from it, gets its colours and turns around once](media/object.gif)
+
+These three are from pictures made with Darkroom, filmed with "Save film" ([the video](media/object.mp4)). Here are four things from other sides, beside the pictures they came from:
+
+![Four pictures, a robot, a fisherman, a teapot shaped like an elephant and a fox, and each thing seen from four sides](media/object.jpg)
 
 The back is invented, since the picture does not show it: it is likely, not true. It works best with one animal, person, plant or object that is wholly in the picture. Darkroom sculpts
 one thing and not a whole scene. "Save film" makes a clip of 12 s in your browser, which says that it is AI-generated. "Save" gives the thing as a file of
 262,144 Gaussian splats (`.splat`), which other viewers read too. The page draws them with WebGL 2 and no library.
 
-@@TIMES@@
+The fox shows the limits: its back has colours that no fox has. "Sculpt again" tries with other chances, and gives another back.
+
+| From a picture of 1024 x 1024, on an RTX 4090 | |
+|---|---:|
+| The first thing, and the next ones | 23.5 to 24.0 s, 17.7 to 18.1 s |
+| Of a next one: cut out, look, sculpt, cast | 6.1 + 1.3 + 9.3 + 1.1 s |
+
+This has only been run on an RTX 4090 so far, with Java held to 6 GB of it. It asks for 6.2 GB of free memory, for the painter; the sculptor itself took 2.5 GB. The native image gave the same splats for two things, byte for byte, but took 29 s for
+a next one: it was built with Mandrel, where Java's own loops ran slower.
 
 First FLUX.2 klein paints the thing again, alone and on black, so Darkroom needs no extra network to cut it out. Then come the networks of
 [TripoSplat](https://github.com/VAST-AI-Research/TripoSplat), from 2026, under the MIT License: Meta's DINOv3 looks at the thing, a network with 24 layers finds its shape in 20 steps,

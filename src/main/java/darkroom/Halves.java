@@ -98,9 +98,10 @@ final class Halves {
             int numbers = numbers(name);
             var halves = arena.allocate(2L * numbers, 8);
             read(name, halves);
+            short[] shorts = halves.toArray(ValueLayout.JAVA_SHORT);
             var floats = new float[numbers];
             for (int i = 0; i < numbers; i++) {
-                floats[i] = Float.float16ToFloat(halves.getAtIndex(ValueLayout.JAVA_SHORT, i));
+                floats[i] = Float.float16ToFloat(shorts[i]);
             }
             return floats;
         }
@@ -145,9 +146,13 @@ final class Halves {
         }
         if (entry.dtype() == DType.BF16) {
             IntStream.range(0, Math.ceilDiv((int) entry.numel(), 1 << 16)).parallel().forEach(part -> {
-                for (long i = (long) part << 16; i < Math.min(entry.numel(), (part + 1L) << 16); i++) {
-                    to.setAtIndex(ValueLayout.JAVA_SHORT, i, Float.floatToFloat16(Float.intBitsToFloat(to.getAtIndex(ValueLayout.JAVA_SHORT, i) << 16)));
+                // through an array: a native image is slow with single numbers of a segment
+                var some = new short[(int) Math.min(1 << 16, entry.numel() - ((long) part << 16))];
+                MemorySegment.copy(to, ValueLayout.JAVA_SHORT, (long) part << 17, some, 0, some.length);
+                for (int i = 0; i < some.length; i++) {
+                    some[i] = Float.floatToFloat16(Float.intBitsToFloat(some[i] << 16));
                 }
+                MemorySegment.copy(some, 0, to, ValueLayout.JAVA_SHORT, (long) part << 17, some.length);
             });
         } else if (entry.dtype() != DType.F16) {
             throw new IllegalStateException(name + " is not in 16 bits");
