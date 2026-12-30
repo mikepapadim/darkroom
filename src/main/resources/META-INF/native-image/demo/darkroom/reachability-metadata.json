@@ -4654,6 +4654,124 @@
      "parameterTypes": []
     }
    ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Blocks",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task4"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Blocks",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task5"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Blocks",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task6"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Blocks",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Blocks",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task8"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "darkroom.Blocks"
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Together",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task7"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": {
+    "lambda": {
+     "declaringClass": "darkroom.Together",
+     "interfaces": [
+      "uk.ac.manchester.tornado.api.common.TornadoFunctions$Task9"
+     ]
+    }
+   },
+   "methods": [
+    {
+     "name": "writeReplace",
+     "parameterTypes": []
+    }
+   ]
+  },
+  {
+   "type": "darkroom.Together"
   }
  ],
  "resources": [
@@ -4664,7 +4782,16 @@
    "glob": "ai/beestream/jitnn/natives/*.class"
   },
   {
+   "glob": "darkroom/Blocks.class"
+  },
+  {
    "glob": "darkroom/Kernels.class"
+  },
+  {
+   "glob": "darkroom/Together.class"
+  },
+  {
+   "glob": "places.bin"
   },
   {
    "glob": "preview.txt"

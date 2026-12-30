@@ -95,11 +95,18 @@ public class Studio {
         }
     }
 
-    /** What the page asks for until it may paint. */
-    public record Status(boolean ready, String text, String problem, String gpu) {
+    /** Whether this computer can make a thing in 3D: {@link Together} is only written for GPUs of NVIDIA. */
+    private static final boolean SCULPTS = !Mac.HERE && !GPU.isEmpty();
+
+    /**
+     * What the page asks for until it may paint.
+     *
+     * @param sculpts whether there is "Make it 3D"
+     */
+    public record Status(boolean ready, String text, String problem, String gpu, boolean sculpts) {
 
         Status(boolean ready, String text, String problem) {
-            this(ready, text, problem, GPU);
+            this(ready, text, problem, GPU, SCULPTS);
         }
     }
 
@@ -265,6 +272,97 @@ public class Studio {
         monitor.took("enlarge", "jitNN", "GPU", System.nanoTime() - start);
         tell.accept(new News("Done", 6, since(start), null, name, made.seed(), null));
         LOG.infof("%d x %d from %s in %.1f s", large.getWidth(), large.getHeight(), order.from(), since(start));
+    }
+
+    /**
+     * @param from   the picture whose thing is to stand in space
+     * @param seed   another one gives another back, which nobody has seen; 1 if it is missing
+     * @param agreed whether you agree to the licence of DINOv3, which is asked before the download
+     * @param id     as in {@link Order}
+     */
+    public record Solid(String from, Long seed, Boolean agreed, String id) {
+    }
+
+    /** Takes the main thing out of a picture and makes it in space, so that you can walk around it. */
+    @POST
+    @jakarta.ws.rs.Path("object")
+    @Produces("application/x-ndjson")
+    public Multi<News> object(Solid order) {
+        float[] earlier;
+        Frame frame;
+        try {
+            earlier = patches(String.valueOf(order.from()));
+            frame = Print.made(GALLERY.resolve(order.from())).frame();
+        } catch (IOException e) {
+            return Multi.createFrom().item(problem("This picture cannot stand in space: Darkroom no longer has its patches."));
+        }
+        if (!SCULPTS) {
+            return Multi.createFrom().item(problem("Make it 3D needs a GPU of NVIDIA."));
+        }
+        if (!Boolean.TRUE.equals(order.agreed()) && !Files.TO_SCULPT.stream().allMatch(Files::there)) {
+            return Multi.createFrom().item(problem("Agree to the DINOv3 License first."));
+        }
+        long seed = order.seed() == null ? 1 : order.seed();
+        return queue(order.id(), seed, new Download("the sculptor", Files.TO_SCULPT), 6.2, null, tell -> object(order.from(), seed, earlier, frame, tell));
+    }
+
+    private void object(String from, long seed, float[] earlier, Frame frame, Consumer<News> tell) throws IOException {
+        long start = System.nanoTime();
+        Tensor words = read(Cutout.WORDS, Artist.FLUX_2, seed, tell).onGpu();
+        Tensor before = Tensor.persistent(Tensor.of(earlier, 1, frame.patches(), Painter.CHANNELS));
+        float[] painted;
+        try {
+            painted = paint(new Job(Cutout.WORDS, earlier, frame, from, false, frame, seed, 1, Artist.FLUX_2, null, null, null, null), 0, words, before, start,
+                    news -> tell.accept(new News("Cutting out", news.step(), news.seconds(), news.preview(), null, seed, null)));
+        } finally {
+            words.release();
+            before.release();
+        }
+        Gpu.clear();
+        float[] colours = new Developer(Files.DEVELOPER.path()).develop(painted, frame.rows(), frame.cols());
+        for (int i = 0; i < colours.length; i++) {
+            colours[i] = Math.clamp((colours[i] + 1) / 2, 0f, 1f);
+        }
+        var thing = Cutout.cut(colours, frame.height(), frame.width());
+        if (thing == null) {
+            tell.accept(problem("Darkroom found no single thing in this picture. It works best with one animal, person or object that is wholly visible."));
+            return;
+        }
+        long sculpting = System.nanoTime();
+        byte[] spots = Statue.make(thing.colours(), Cutout.SIDE, Sculptor.STEPS, seed, (stage, step) -> tell.accept(new News(switch (stage) {
+            case LOOKING -> "Looking at it";
+            case SCULPTING -> "Sculpting";
+            case CASTING -> "Casting";
+        }, step, since(start), null, null, seed, null)));
+        monitor.took("sculpt", "jitNN", "GPU", System.nanoTime() - sculpting);
+        java.nio.file.Files.createDirectories(objectOf(from).getParent());
+        java.nio.file.Files.writeString(boxOf(from), String.join(" ", java.util.Arrays.stream(thing.box()).mapToObj(String::valueOf).toList()));
+        Path part = java.nio.file.Files.createTempFile(objectOf(from).getParent(), "object", ".part");
+        java.nio.file.Files.write(part, spots);
+        java.nio.file.Files.move(part, objectOf(from), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        System.gc(); // as in enlarge
+        tell.accept(new News("Done", Sculptor.STEPS, since(start), null, from, seed, null));
+        LOG.infof("%d spots from %s in %.1f s", spots.length / Caster.BYTES, from, since(start));
+    }
+
+    private static Path objectOf(String name) {
+        return GALLERY.resolve("objects").resolve(name.replace(".png", ".splat"));
+    }
+
+    /** Where the thing was in its picture. */
+    private static Path boxOf(String name) {
+        return GALLERY.resolve("objects").resolve(name.replace(".png", ".txt"));
+    }
+
+    /** The thing from a picture as a file of spots, which other viewers read too. */
+    @GET
+    @jakarta.ws.rs.Path("object/{name}")
+    @Produces(MediaType.APPLICATION_OCTET_STREAM)
+    public jakarta.ws.rs.core.Response object(@PathParam("name") String name) throws IOException {
+        if (!named(name) || !java.nio.file.Files.exists(objectOf(name))) {
+            throw new NotFoundException();
+        }
+        return jakarta.ws.rs.core.Response.ok(java.nio.file.Files.readAllBytes(objectOf(name))).header("X-Box", java.nio.file.Files.readString(boxOf(name))).build();
     }
 
     /** What the thread of the GPU does, telling the page how far it is. */
@@ -484,8 +582,9 @@ public class Studio {
      * @param small      whether a larger print of it can be made
      * @param from       the picture it was made from, if any
      * @param liked      whether it is one of the favourites
+     * @param solid      whether its thing stands in space already
      */
-    public record Picture(String name, boolean changeable, boolean small, String words, int width, int height, String from, boolean liked) {
+    public record Picture(String name, boolean changeable, boolean small, String words, int width, int height, String from, boolean liked, boolean solid) {
 
         private static final Map<String, Story> KNOWN = new ConcurrentHashMap<>(); // a picture never changes
 
@@ -501,7 +600,7 @@ public class Studio {
                 }
             }
             return new Picture(name, changeable, changeable && java.nio.file.Files.exists(wordsOf(name)) && patchesOf(name).toFile().length() < Frame.of(1024, "wide").patches() * Painter.CHANNELS * 4L,
-                    story.words(), story.width(), story.height(), story.from(), liked);
+                    story.words(), story.width(), story.height(), story.from(), liked, java.nio.file.Files.exists(objectOf(name)));
         }
     }
 

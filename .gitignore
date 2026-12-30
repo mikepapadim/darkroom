@@ -9,6 +9,7 @@ check/ref/*
 !check/ref/preview.py
 !check/ref/flux3.py
 !check/ref/moss.py
+!check/ref/object.py
 !check/ref/mossnames.py
 gpu.log
 app.log

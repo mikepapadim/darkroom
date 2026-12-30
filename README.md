@@ -36,6 +36,37 @@ draft as its guide, so the picture stays the one you chose and gains detail.
 
 Four drafts of 512 x 512 took 23.7 to 24.0 s on an RTX 3070, a large print 16.3 to 16.9 s ([the video](media/drafts.mp4), painting at 4 times the speed).
 
+## Make it 3D
+
+Press "Make it 3D" under a finished picture. Its main thing comes off the paper in red light, gets its colours, and you can walk around it.
+
+![A rusty toy robot, an old fisherman in a yellow raincoat and a red convertible: each print glows red, the thing rises from it, gets its colours and turns around once](media/object.gif)
+
+These three are from pictures made with Darkroom, filmed with "Save film" ([the video](media/object.mp4)). Here are four things from other sides, beside the pictures they came from:
+
+![Four pictures, a robot, a fisherman, a teapot shaped like an elephant and a fox, and each thing seen from four sides](media/object.jpg)
+
+The back is invented, since the picture does not show it: it is likely, not true. It works best with one animal, person, plant or object that is wholly in the picture. Darkroom sculpts
+one thing and not a whole scene. "Save film" makes a clip of 12 s in your browser, which says that it is AI-generated. "Save" gives the thing as a file of
+262,144 Gaussian splats (`.splat`), which other viewers read too. The page draws them with WebGL 2 and no library.
+
+The fox shows the limits: its back has colours that no fox has. "Sculpt again" tries with other chances, and gives another back.
+
+| From a picture of 1024 x 1024, on an RTX 4090 | |
+|---|---:|
+| The first thing, and the next ones | 24 to 25 s, 17.6 to 18.1 s |
+| Of a next one: cut out, look, sculpt, cast | 6.1 + 1.3 + 9.3 + 1.1 s |
+
+This has only been run on an RTX 4090 so far, with Java held to 6 GB of it. It asks for 6.2 GB of free memory, for the painter; the sculptor itself took 2.5 GB. The native image gave the same splats for two things, byte for byte, but took 29 s for
+a next one: it was built with Mandrel, where Java's own loops ran slower.
+
+First FLUX.2 klein paints the thing again, alone and on black, so Darkroom needs no extra network to cut it out. Then come the networks of
+[TripoSplat](https://github.com/VAST-AI-Research/TripoSplat), from 2026, under the MIT License: Meta's DINOv3 looks at the thing, a network with 24 layers finds its shape in 20 steps,
+and a small one makes the splats.
+
+**DINOv3 has a licence of its own**, the [DINOv3 License](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md), and Darkroom asks you to agree before it downloads 3 GB of networks, once.
+It needs an NVIDIA GPU, so the button is not there on a Mac.
+
 ## Enlarge it
 
 Press "Enlarge" under a finished picture for one two or four times as wide and as high, up to 4096 x 4096. [Kandinsky ImageSR 2.0 Flash](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash),
@@ -244,6 +275,11 @@ The three do not fit into 8 GB together, so they take turns.
 enlargement, as the publishers do. Each place of the enlarger looks only at the 31 x 31 around it, on the GPU's tensor cores ([`Nearby`](src/main/java/darkroom/Nearby.java)), and all layers share
 four tables, so that 4096 x 4096 pixels fit into 5.4 GB.
 
+A thing in 3D takes five classes. [`Cutout`](src/main/java/darkroom/Cutout.java) takes the thing, which the painter has painted again on black, and puts it in the middle.
+[`Sight`](src/main/java/darkroom/Sight.java) and `Scanner` look at it, [`Sculptor`](src/main/java/darkroom/Sculptor.java) thinks of 8192 rows of 16 numbers, its idea of the thing, and
+[`Caster`](src/main/java/darkroom/Caster.java) asks this idea where there is something, in ever smaller cubes, and puts 32 splats at each of 8192 places. In every step, the sculptor's 12,294 rows all look at each other.
+[`Together`](src/main/java/darkroom/Together.java) does that on the tensor cores.
+
 On a Mac there is no cuBLAS or cuDNN. There, [`Metal`](src/main/java/darkroom/Metal.java) has the matrix product, attention, the norm and the convolution, in Java too:
 TornadoVM turns the 8 x 8 matrices of `KernelContext` into those that Apple's GPUs multiply in one instruction. [`MetalNearby`](src/main/java/darkroom/MetalNearby.java) is the attention of the enlarger there.
 
@@ -302,6 +338,19 @@ The enlarger is compared with its publishers' own code in [`check/ref/enlarge.py
 
 The scanner is sensitive: a change of its picture by 0.0001 moves the reference's own points by 0.022.
 
+The networks for a thing in 3D are compared with their publishers' code in [`check/ref/object.py`](check/ref/object.py), which runs with PyTorch on the same GPU and with the same 16-bit weights:
+
+| On an RTX 4090 | Cosine | Relative error |
+|---|---:|---:|
+| What DINOv3 sees | 1.000000 | 0.00087 |
+| Patches, from the scanner | 1.000000 | 0.00096 |
+| First step of the sculptor | 0.999994 | 0.00335 |
+| Its idea, after all 20 steps | 0.996648 | 0.08187 |
+| Which small cubes are filled | 0.999998 | 0.00196 |
+| Splats | 0.999999 | 0.00132 |
+
+The reference differs from itself by 0.00321 in the first step when it works in 32 bits instead of 16, so the Java version is as close as 16 bits allow. Such small differences grow over 20 steps; the things look alike.
+
 ## How fast?
 
 | 1024 x 1024 on an RTX 3070 | |
@@ -326,6 +375,13 @@ four, with the same pixels.
 An enlargement from 1024 to 2048 took 16.2 s in its first version, and takes 9.2 s now. The largest gain came from kernels that fill a table without an `if` for the last threads:
 TornadoVM took that `if` as a sign that the old contents matter, and copied the empty table to the GPU first. Fewer and larger tiles, norms that are part of the convolutions, and reading the enlarger from the disk
 while the scanner works did the rest. The PNG is compressed on all cores: 0.27 s instead of 1.15 s for 4096 x 4096.
+
+A step of the sculptor took 1.0 s on an RTX 4090 at first, and takes 0.44 s now. The publishers' code took 0.47 s a step on the same GPU, with PyTorch.
+
+- **1.0 to 0.71 s, by reading less.** 128 rows share each reading of the keys and values, not 64. Each step is also done twice, with the picture and without: without it, 4101 rows are all zeros and
+  stay equal to each other in every layer, so one row that counts 4101 times gives the same numbers.
+- **0.71 to 0.63 s, by reading in order.** Another kernel first puts keys and values in the order in which the tensor cores want them.
+- **0.63 to 0.44 s, by doing things once.** Numbers that no step changes stay on the GPU, and both halves of a step go there as one plan.
 
 Small pictures no longer wait for the networks. Reader, painter and developer stay on the GPU together for the next FLUX.2 picture of the same shape, up to 512 x 512:
 
@@ -384,6 +440,7 @@ With jitNN's own Metal kernels, a step of the painter took 39 s and developing 1
 | Painter: FLUX.2 klein 4B, 25 layers, MOSS-Image, 42 layers, or FLUX.3 klein, 38 layers | after the reader, four times for each picture, eight times with FLUX.3 | says where the clean picture lies, from the noise and the words | GPU, jitNN |
 | Developer: decoder of FLUX.2 | last, once for each picture | turns the patches into pixels, for all painters | GPU, jitNN |
 | Enlarger: encoder and decoder of FLUX.1, Kandinsky ImageSR 2B between them | when you press "Enlarge" | makes a finished picture two or four times larger | GPU, jitNN |
+| Sculptor: DINOv3 ViT-H/16+, encoder of FLUX.2, TripoSplat and its decoder | when you press "Make it 3D", after the painter has painted the thing alone on black | makes a thing in space from a picture of it | GPU, jitNN |
 
 What is not a network is plain Java on the CPU: the tokenizer, the noise, each step along the way that the painter says, the red preview, and the PNG. jitNN runs
 its networks on the GPU with TornadoVM, which turns Java into GPU code; NVIDIA's cuBLAS and cuDNN do large products and convolutions, and on a Mac, kernels in Java do.
@@ -400,9 +457,9 @@ The other features use the same networks:
 
 ## Please note
 
-- The pictures are made up. Each PNG says inside that it is AI-generated, with its prompt and seed.
+- The pictures and the things in 3D are made up. Each PNG says inside that it is AI-generated, with its prompt and seed.
 - Do not use it to deceive people, or for pictures of real people without their consent. A short word list refuses sexual prompts; it is not a safety system.
-- This project is not connected to Black Forest Labs, who made FLUX.2 and FLUX.3, to OpenMOSS, who made MOSS-Image, nor to Kandinsky Lab, who made the enlarger.
+- This project is not connected to Black Forest Labs, who made FLUX.2 and FLUX.3, to OpenMOSS, who made MOSS-Image, to Kandinsky Lab, who made the enlarger, nor to VAST and Meta, who made the sculptor.
 
 Licensed under the [Apache License 2.0](LICENSE). The networks have licences of their own, see [NOTICE](NOTICE).
 

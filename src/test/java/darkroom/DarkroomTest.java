@@ -10,6 +10,8 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Path;
 
 import javax.imageio.ImageIO;
@@ -388,6 +390,78 @@ class DarkroomTest {
             var missing = sources.map(source -> source.getFileName().toString()).filter(name -> !name.equals("Check.java") && !name.equals("NativeImage.java"))
                     .filter(name -> !demo.contains("//SOURCES src/main/java/darkroom/" + name)).toList();
             assertEquals(java.util.List.of(), missing);
+        }
+    }
+
+    /** A grey ball before a background, which is not quite even, and two crumbs. */
+    private static float[] ball(int rows, int cols, float around) {
+        var colours = new float[3 * rows * cols];
+        for (int i = 0; i < colours.length; i++) {
+            int row = i / cols % rows;
+            int col = i % cols;
+            boolean crumb = row > 10 && row < 15 && (col > 10 && col < 15 || col > 300 && col < 305);
+            colours[i] = crumb ? .9f : Math.hypot(row - 100, col - 160) < 60 ? .2f + .6f * row / rows : around + .01f * ((row + col) % 2);
+        }
+        return colours;
+    }
+
+    @Test
+    void cutsTheThingOutWithoutCrumbs() {
+        var thing = Cutout.cut(ball(200, 320, 0), 200, 320);
+        // the ball goes from row 40 to 160 and from column 100 to 220
+        assertArrayEquals(new double[] {100 / 320., 40 / 200., 220 / 320., 160 / 200.}, thing.box(), .012);
+        int side = Cutout.SIDE;
+        int middle = side / 2 * side + side / 2;
+        assertEquals(.5f, thing.colours()[middle], .02f);
+        assertEquals(.5f, thing.colours()[side * side + middle], .02f);
+        double radius = side / 2.0 / 1.2;
+        for (int i = 0; i < side * side; i++) {
+            double away = Math.hypot(i / side - side / 2.0, i % side - side / 2.0) - radius;
+            if (away > 4 * 1024 / 144.) { // three pixels of the picture, as far as Lanczos reaches, and one for the steps of the edge
+                assertEquals(0, thing.colours()[i] + thing.colours()[side * side + i] + thing.colours()[2 * side * side + i], .02, "black around the thing, " + away);
+            }
+        }
+    }
+
+    @Test
+    void doesNotCutWithoutBlackOrAThing() {
+        assertNull(Cutout.cut(ball(200, 320, .7f), 200, 320));
+        assertNull(Cutout.cut(new float[3 * 100 * 100], 100, 100));
+    }
+
+    @Test
+    void pointsAreSharedOutEvenly() {
+        float[] logits = {0, (float) Math.log(2), Float.NEGATIVE_INFINITY, (float) Math.log(5), -40, -40, -40, -40};
+        for (double start : new double[] {0.01, .5, .99}) {
+            int[] some = Caster.share(logits, 800, start);
+            assertEquals(800, java.util.Arrays.stream(some).sum());
+            assertEquals(100, some[0], 1);
+            assertEquals(200, some[1], 1);
+            assertEquals(0, some[2]);
+            assertEquals(500, some[3], 1);
+        }
+    }
+
+    @Test
+    void sculptingStartsFromPureNoiseAndEndsClean() {
+        float[] levels = Sculptor.levels(20);
+        assertEquals(1, levels[0]);
+        assertEquals(0, levels[20]);
+        assertEquals(.75f, levels[10], 1e-6f); // the middle, shifted by 3
+    }
+
+    @Test
+    void placesOfTheIdeaFillTheCube() throws IOException {
+        try (var in = Sculptor.class.getResourceAsStream("/places.bin")) {
+            var points = ByteBuffer.wrap(in.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+            assertEquals(3 * Sculptor.ROWS, points.remaining());
+            var eighths = new int[8];
+            for (int i = 0; i < Sculptor.ROWS; i++) {
+                eighths[(points.get(3 * i) < .5 ? 0 : 1) + (points.get(3 * i + 1) < .5 ? 0 : 2) + (points.get(3 * i + 2) < .5 ? 0 : 4)]++;
+            }
+            for (int points8 : eighths) {
+                assertEquals(Sculptor.ROWS / 8, points8);
+            }
         }
     }
 }

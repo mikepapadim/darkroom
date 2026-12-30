@@ -40,7 +40,13 @@ enum Files {
     ENLARGER("Kandinsky-ImageSR-2.0-Flash-Q8_0.gguf", "https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash-GGUF/resolve/4c1adf1eac12d9a48734c28583c834aa9fb77a6d/Kandinsky-ImageSR-2.0-Flash-Q8_0.gguf", 2_198_999_776L,
             "44cc74a132d8f06a570b2ec6954d8542772bf0b54e9314bf576a871991af80b9"),
     SCANNER("flux-1-vae.safetensors", "https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-Flash/resolve/18fa6a871d88c80bc02c92cfe36e8d8eaf98bff6/vae/diffusion_pytorch_model.safetensors", 167_666_902,
-            "f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3");
+            "f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3"),
+    SIGHT("dino_v3_vit_h.safetensors", "https://huggingface.co/VAST-AI/TripoSplat/resolve/56a96e603204ec410c4da60c13ea4fa09a2169a9/clip_vision/dino_v3_vit_h.safetensors", 1_681_247_696,
+            "a29ef35101a16966972a0d50732a6f3a608ff7cfffb2afa9bbe9007cb842cc53"),
+    SCULPTOR("triposplat_fp16.safetensors", "https://huggingface.co/VAST-AI/TripoSplat/resolve/56a96e603204ec410c4da60c13ea4fa09a2169a9/diffusion_models/triposplat_fp16.safetensors", 741_106_994,
+            "c870b97ac1d6bc9177608a5ec625e19ef9f3c5019aa68f64b0fb7803abcd6d20"),
+    CASTER("triposplat_vae_decoder_fp16.safetensors", "https://huggingface.co/VAST-AI/TripoSplat/resolve/56a96e603204ec410c4da60c13ea4fa09a2169a9/vae/triposplat_vae_decoder_fp16.safetensors", 576_148_442,
+            "ed0d0c3d43b599e326845d0ec70f3cf77be9a55e2d97627ac3b34d2830763cc8");
 
     /** What a picture needs. */
     static final java.util.List<Files> TO_PAINT = java.util.List.of(PAINTER, DEVELOPER, TOKENIZER, READER);
@@ -53,6 +59,9 @@ enum Files {
 
     /** What an enlargement needs. */
     static final java.util.List<Files> TO_ENLARGE = java.util.List.of(ENLARGER, SCANNER);
+
+    /** What a thing in space needs besides {@link #TO_PAINT}. */
+    static final java.util.List<Files> TO_SCULPT = java.util.List.of(SIGHT, SCULPTOR, CASTER);
 
     private static final Path FOLDER = Path.of(System.getenv().getOrDefault("DARKROOM_FOLDER", Path.of(System.getProperty("user.home"), ".cache", "darkroom").toString()));
 

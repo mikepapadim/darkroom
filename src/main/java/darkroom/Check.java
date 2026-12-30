@@ -7,11 +7,11 @@ import java.nio.file.Path;
 
 import ai.beestream.jitnn.Tensor;
 
-/** Compares each network with the numbers that check/ref/ref.py wrote. Arguments: text, look, change, wide, paint, develop, enlarge. */
+/** Compares each network with the numbers that check/ref/ref.py wrote. Arguments: text, look, change, wide, paint, develop, enlarge, sight, patches, sculpt, cast. */
 final class Check {
 
     private static final Path FOLDER = Path.of(System.getProperty("check", "check"));
-    private static final Path NUMBERS = FOLDER.resolve("ref/num");
+    private static final Path NUMBERS = Path.of(System.getProperty("numbers", FOLDER.resolve("ref/num").toString()));
     private static final int SIDE = 16;
     private static final Frame SQUARE = new Frame(SIDE, SIDE);
     private static final Path MOSS = Path.of(System.getProperty("user.home"), ".cache/darkroom");
@@ -278,6 +278,89 @@ final class Check {
                     }
                     javax.imageio.ImageIO.write(image, "png", new java.io.File(System.getProperty("out", "target/moss.png")));
                     System.out.printf("developed, %.1f s%n", (System.nanoTime() - began) / 1e9);
+                }
+                case "sight", "patches" -> { // against check/ref/object.py
+                    float[] colours = Enlargement.colours(javax.imageio.ImageIO.read(NUMBERS.resolve("object/prepared.png").toFile()));
+                    if (part.equals("sight")) {
+                        var sight = new Sight(Files.SIGHT.path());
+                        for (int i = 0; i < 2; i++) {
+                            long began = System.nanoTime();
+                            float[] mine = sight.look(colours, Cutout.SIDE);
+                            System.out.printf("%.2f s%n", (System.nanoTime() - began) / 1e9);
+                            compare("sight", mine, numbers("object/sight.bin"), 0, mine.length);
+                        }
+                        sight.release();
+                    } else {
+                        for (int i = 0; i < colours.length; i++) {
+                            colours[i] = 2 * colours[i] - 1;
+                        }
+                        float[] mine = new Scanner(Files.DEVELOPER.path()).patches(colours, Cutout.SIDE, Cutout.SIDE);
+                        compare("patches", mine, numbers("object/patches.bin"), 0, mine.length);
+                    }
+                    ai.beestream.jitnn.JitnnRuntime.reset();
+                }
+                case "sculpt" -> { // -Dsteps: 20 or 10, or 1 for the first look only
+                    var sculptor = new Sculptor(Files.SCULPTOR.path());
+                    long began = System.nanoTime();
+                    sculptor.show(numbers("object/sight.bin"), numbers("object/patches.bin"));
+                    System.out.printf("shown, %.2f s%n", (System.nanoTime() - began) / 1e9);
+                    float[] idea = numbers("object/noise.bin");
+                    int all = Sculptor.ROWS * Sculptor.CHANNELS;
+                    int steps = Integer.getInteger("steps", Sculptor.STEPS);
+                    float[] levels = Sculptor.levels(steps);
+                    for (int step = 0; step < steps; step++) {
+                        ai.beestream.jitnn.JitnnRuntime.kernelBreakdown();
+                        began = System.nanoTime();
+                        float[] way = sculptor.look(idea, levels[step]);
+                        System.out.printf("step %d: %.0f ms, %d MB between the layers%n", step + 1, (System.nanoTime() - began) / 1e6, ai.beestream.jitnn.JitnnRuntime.lastIntermediateBytes() >> 20);
+                        if (step == 0) {
+                            compare("first look, idea", way, numbers("object/look.bin"), 0, all);
+                            compare("first look, camera", way, numbers("object/look.bin"), all, way.length);
+                        }
+                        for (int i = 0; i < idea.length; i++) {
+                            idea[i] += (levels[step + 1] - levels[step]) * way[i];
+                        }
+                    }
+                    ai.beestream.jitnn.JitnnRuntime.kernelBreakdown().entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1])).limit(16)
+                            .forEach(e -> System.out.printf("%9.1f ms %5d x %s%n", e.getValue()[1] / 1e6, e.getValue()[0], e.getKey()));
+                    if (steps > 1) {
+                        compare("idea", idea, numbers("object/idea" + steps + ".bin"), 0, all);
+                    }
+                    sculptor.release();
+                    ai.beestream.jitnn.JitnnRuntime.reset();
+                }
+                case "cast" -> {
+                    var caster = new Caster(Files.CASTER.path());
+                    float[] idea = java.util.Arrays.copyOf(numbers("object/idea20.bin"), Sculptor.ROWS * Sculptor.CHANNELS);
+                    float[] shares = caster.cut(numbers("object/middles.bin"), 128, idea);
+                    compare("cut", shares, numbers("object/cut.bin"), 0, shares.length);
+                    float[] said = caster.around(numbers("object/points.bin"), idea);
+                    compare("around", said, numbers("object/around.bin"), 0, said.length);
+                    for (int i = 0; i < 2; i++) {
+                        long began = System.nanoTime();
+                        byte[] spots = caster.cast(idea, 1);
+                        System.out.printf("cast, %.2f s%n", (System.nanoTime() - began) / 1e9);
+                        java.nio.file.Files.write(NUMBERS.resolve("object/mine.splat"), spots);
+                    }
+                    caster.release();
+                    ai.beestream.jitnn.JitnnRuntime.reset();
+                }
+                case "statue" -> { // the whole way from a picture of a thing on black: -Din, -Dout, and -Dcut for what the sculptor sees
+                    var image = javax.imageio.ImageIO.read(new java.io.File(System.getProperty("in")));
+                    var thing = Cutout.cut(Enlargement.colours(image), image.getHeight(), image.getWidth());
+                    if (System.getProperty("cut") != null) {
+                        var cut = new java.awt.image.BufferedImage(Cutout.SIDE, Cutout.SIDE, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                        int all = Cutout.SIDE * Cutout.SIDE;
+                        for (int i = 0; i < all; i++) {
+                            cut.setRGB(i % Cutout.SIDE, i / Cutout.SIDE, new java.awt.Color(thing.colours()[i], thing.colours()[all + i], thing.colours()[2 * all + i]).getRGB());
+                        }
+                        javax.imageio.ImageIO.write(cut, "png", new java.io.File(System.getProperty("cut")));
+                    }
+                    long[] began = {System.nanoTime()};
+                    byte[] spots = Statue.make(thing.colours(), Cutout.SIDE, Integer.getInteger("steps", Sculptor.STEPS), 1,
+                            (stage, step) -> System.out.printf("%.1f s: %s %d%n", (System.nanoTime() - began[0]) / 1e9, stage, step));
+                    System.out.printf("%.1f s in all%n", (System.nanoTime() - began[0]) / 1e9);
+                    java.nio.file.Files.write(Path.of(System.getProperty("out")), spots);
                 }
                 default -> throw new IllegalArgumentException(part);
             }
