@@ -358,6 +358,28 @@ class DarkroomTest {
         assertFalse(Gpu.has(null));
     }
 
+    @Test
+    void knowsHowItStarted() {
+        var cache = java.util.List.of("-Xmx12g", "-XX:AOTCache=app.aot");
+        assertEquals("native", Monitor.mode("runtime", java.util.List.of(), ""));
+        assertEquals("Leyden", Monitor.mode(null, cache, "mixed mode, sharing"));
+        assertEquals("JVM", Monitor.mode(null, cache, "mixed mode"));
+        assertEquals("JVM", Monitor.mode(null, java.util.List.of("-XX:AOTCacheOutput=app.aot"), "mixed mode, sharing"));
+    }
+
+    @Test
+    void sharesTheEnergyAmongThePictures() {
+        var registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        var monitor = new Monitor(registry);
+        assertTrue(Double.isNaN(monitor.energy())); // before it has found the GPU
+        monitor.start(null);
+        monitor.stepped(250_000_000);
+        monitor.used(3000, 4);
+        assertEquals(0.25, registry.get("darkroom.paint.step.last").gauge().value());
+        var energy = registry.find("darkroom.picture.energy").gauge(); // only with a GPU of NVIDIA
+        assertTrue(energy == null || energy.value() == 750);
+    }
+
     /** JBang compiles only what Demo.java lists; the build with Maven does not notice when something is missing there. */
     @Test
     void jbangKnowsAllSources() throws IOException {

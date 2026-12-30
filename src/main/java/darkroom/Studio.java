@@ -730,7 +730,9 @@ public class Studio {
             Tensor words = new Artist.Thoughts(left.words(), Morph.line(left.numbers(), right.numbers(), part)).onGpu();
             try {
                 for (int step = Morph.FIRST; step < steps; step++) {
+                    long looking = System.nanoTime();
                     float[] way = networks.look(Tensor.of(x, 1, frame.patches(), Painter.CHANNELS), frame, null, null, words, levels[step], levels[step + 1]);
+                    monitor.stepped(System.nanoTime() - looking);
                     for (int k = 0; k < x.length; k++) {
                         x[k] += (levels[step + 1] - levels[step]) * way[k];
                     }
@@ -770,6 +772,7 @@ public class Studio {
             film(job, tell);
             return;
         }
+        double energy = monitor.energy();
         var read = read(job.share() == null ? job.prompt() : Repaint.ask(job.prompt()), job.artist(), job.seed(), tell);
         long began = System.nanoTime();
         tell.accept(new News("Painting", 0, since(start), null, null, job.seed(), null));
@@ -819,6 +822,7 @@ public class Studio {
                 tell.accept(new News("Developing", steps, since(start), null, null, seed + 1, null, draft + 1));
             }
         });
+        monitor.used(monitor.energy() - energy, job.count());
         LOG.infof("%d of %d x %d in %.1f s", job.count(), job.frame().width(), job.frame().height(), since(start));
     }
 
@@ -854,7 +858,9 @@ public class Studio {
         float[] levels = networks.levels(patches);
         for (int step = 0; step < levels.length - 1; step++) {
             Tensor noisy = Tensor.of(x, 1, patches, Painter.CHANNELS);
+            long looking = System.nanoTime();
             float[] way = networks.look(noisy, frame, before, earlier, words, levels[step], levels[step + 1]);
+            monitor.stepped(System.nanoTime() - looking);
             float[] guess = new float[x.length];
             for (int i = 0; i < x.length; i++) {
                 guess[i] = x[i] - levels[step] * way[i];
