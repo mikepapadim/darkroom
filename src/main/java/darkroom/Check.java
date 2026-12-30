@@ -345,7 +345,7 @@ final class Check {
                     caster.release();
                     ai.beestream.jitnn.JitnnRuntime.reset();
                 }
-                case "statue" -> { // the whole way from a picture of a thing before a wall: -Din, -Dout, and -Dcut for the thing on black
+                case "statue" -> { // the whole way from a picture of a thing on black: -Din, -Dout, and -Dcut for what the sculptor sees
                     var image = javax.imageio.ImageIO.read(new java.io.File(System.getProperty("in")));
                     var thing = Cutout.cut(Enlargement.colours(image), image.getHeight(), image.getWidth());
                     if (System.getProperty("cut") != null) {

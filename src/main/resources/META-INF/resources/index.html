@@ -197,15 +197,15 @@
     function flat() { solid?.stop(); solid = null; $('space').hidden = true; $('space').replaceChildren(); }
     async function space(name, text, back) {
         flat(); near(false); pair(null); brush(false);
-        const [answer, picture] = await Promise.all([fetch('api/object/' + name), load('api/picture/' + name)]);
+        const [answer, picture] = await Promise.all([fetch('api/object/' + name, {cache: 'no-store'}), load('api/picture/' + name)]);
         if (!answer.ok) throw new Error('The thing from this picture is no longer there.');
         const [{show: stand}, spots] = await Promise.all([import('./object.js'), answer.arrayBuffer()]), canvas = Object.assign(document.createElement('canvas'), {tabIndex: 0, ariaLabel: 'The thing from the picture. Turn it with the mouse or the arrow keys'});
         $('space').append(canvas); $('space').hidden = false;
         try { solid = stand(canvas, spots, picture, answer.headers.get('X-Box').split(' ').map(Number), still); } catch (e) { flat(); throw e; }
         $('change').hidden = true; canvas.focus({preventScroll: true});
         const button = (textContent, onclick) => Object.assign(document.createElement('button'), {textContent, onclick});
-        $('status').replaceChildren(text || 'Turn it with the mouse', button('Again', () => solid.play()), ...(CLIP ? [Object.assign(button('Save film', e => film(solid, canvas, e.target)), {className: 'main'})] : []),
-            Object.assign(document.createElement('a'), {href: 'api/object/' + name, download: 'darkroom-' + name.replace('.png', '.splat'), textContent: 'Save', title: 'As a file of Gaussian splats, for other viewers'}), button('Full screen', () => $('print').requestFullscreen()), button('Back', () => { flat(); back(); }));
+        $('status').replaceChildren(text || 'Turn it with the mouse', button('Play', () => solid.play()), ...(CLIP ? [Object.assign(button('Save film', e => film(solid, canvas, e.target)), {className: 'main'})] : []),
+            Object.assign(document.createElement('a'), {href: 'api/object/' + name, download: 'darkroom-' + name.replace('.png', '.splat'), textContent: 'Save', title: 'As a file of Gaussian splats, for other viewers'}), Object.assign(button('Sculpt again', () => { if (!$('go').disabled) { flat(); make({from: name, solid: true, agreed: true, again: Math.floor(Math.random() * 2 ** 31)}); } }), {title: 'With other chances, which gives another back'}), button('Full screen', () => $('print').requestFullscreen()), button('Back', () => { flat(); back(); }));
     }
     // films the thing while it rises from the paper and turns around once
     async function film(thing, canvas, button) {
@@ -555,7 +555,7 @@
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
         try {
             const seed = $('seed').value.trim();
-            const answer = await fetch(order.solid ? 'api/object' : order.times ? 'api/enlarge' : 'api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(order.solid ? {from: order.from, agreed: order.agreed, id: order.id} : {seed: /^\d+$/.test(seed) ? +seed : null, ...order})});
+            const answer = await fetch(order.solid ? 'api/object' : order.times ? 'api/enlarge' : 'api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(order.solid ? {from: order.from, seed: order.again, agreed: order.agreed, id: order.id} : {seed: /^\d+$/.test(seed) ? +seed : null, ...order})});
             let end, stopped; const between = [];
             await lines(answer, news => {
                 if (news.problem) throw new Error(news.problem);

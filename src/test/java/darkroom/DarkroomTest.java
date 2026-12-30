@@ -393,25 +393,21 @@ class DarkroomTest {
         }
     }
 
-    /** A grey ball with a green belt before a wall, whose light fades to one side, and its shadow. */
-    private static float[] ball(int rows, int cols, float[] wall) {
+    /** A grey ball before a background, which is not quite even, and two crumbs. */
+    private static float[] ball(int rows, int cols, float around) {
         var colours = new float[3 * rows * cols];
         for (int i = 0; i < colours.length; i++) {
             int row = i / cols % rows;
             int col = i % cols;
-            double away = Math.hypot(row - 100, col - 160);
-            float light = .8f + .2f * col / cols;
-            if (row > 150 && row < 170 && Math.abs(col - 160) < 90) {
-                light *= .6f;
-            }
-            colours[i] = away < 60 ? .2f + .6f * row / rows : wall[i / (rows * cols)] * light;
+            boolean crumb = row > 10 && row < 15 && (col > 10 && col < 15 || col > 300 && col < 305);
+            colours[i] = crumb ? .9f : Math.hypot(row - 100, col - 160) < 60 ? .2f + .6f * row / rows : around + .01f * ((row + col) % 2);
         }
         return colours;
     }
 
     @Test
-    void cutsTheThingOutAndLeavesItsShadow() {
-        var thing = Cutout.cut(ball(200, 320, new float[] {.1f, .8f, .15f}), 200, 320);
+    void cutsTheThingOutWithoutCrumbs() {
+        var thing = Cutout.cut(ball(200, 320, 0), 200, 320);
         // the ball goes from row 40 to 160 and from column 100 to 220
         assertArrayEquals(new double[] {100 / 320., 40 / 200., 220 / 320., 160 / 200.}, thing.box(), .012);
         int side = Cutout.SIDE;
@@ -428,41 +424,9 @@ class DarkroomTest {
     }
 
     @Test
-    void takesTheLightOfTheWallOffTheEdge() {
-        for (var wall : java.util.List.of(new float[] {.1f, .8f, .15f}, new float[] {.1f, .15f, .8f}, new float[] {.8f, .1f, .8f})) {
-            float[] colours = ball(200, 320, wall);
-            for (int i = 0; i < 200 * 320; i++) {
-                double away = Math.hypot(i / 320 - 100, i % 320 - 160);
-                for (int c = 0; c < 3; c++) {
-                    if (away > 56 && away < 60) {
-                        colours[c * 200 * 320 + i] += .3f * wall[c];
-                    }
-                }
-            }
-            float[] cut = Cutout.cut(colours, 200, 320).colours();
-            int all = Cutout.SIDE * Cutout.SIDE;
-            for (int i = 0; i < all; i++) {
-                float least = Math.min(cut[i], Math.min(cut[all + i], cut[2 * all + i]));
-                float most = Math.max(cut[i], Math.max(cut[all + i], cut[2 * all + i]));
-                assertEquals(least, most, .06, "the ball is grey");
-            }
-        }
-    }
-
-    @Test
-    void doesNotCutWithoutAWallOrAThing() {
-        assertNull(Cutout.cut(ball(200, 320, new float[] {.7f, .7f, .7f}), 200, 320));
-        var empty = new float[3 * 100 * 100];
-        java.util.Arrays.fill(empty, 100 * 100, 2 * 100 * 100, .8f);
-        assertNull(Cutout.cut(empty, 100, 100));
-    }
-
-    @Test
-    void theWallHasAColourThatThePictureLacks() {
-        var leaf = new float[3 * 64 * 64];
-        java.util.Arrays.fill(leaf, 64 * 64, 2 * 64 * 64, .7f);
-        assertEquals(Cutout.Wall.BLUE, Cutout.Wall.least(leaf));
-        assertEquals(Cutout.Wall.GREEN, Cutout.Wall.least(new float[3 * 64 * 64]));
+    void doesNotCutWithoutBlackOrAThing() {
+        assertNull(Cutout.cut(ball(200, 320, .7f), 200, 320));
+        assertNull(Cutout.cut(new float[3 * 100 * 100], 100, 100));
     }
 
     @Test

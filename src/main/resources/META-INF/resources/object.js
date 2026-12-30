@@ -138,7 +138,8 @@ export function show(canvas, buffer, picture, box, calm) {
         if (!w || !h || !sorted) return;
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
         began ??= now;
-        const t = calm && !each ? 99 : (now - began) / 1000, comes = ease(t / 1.6), rise = ease((t - 1.5) / 2.2), lie = ease((t - 1.7) / 2.2), red = 1 - ease((t - 3.1) / 1.4);
+        const t = calm && !each ? 99 : (now - began) / 1000, rise = ease((t - 1) / 2.4), lie = ease((t - 1) / 2), red = 1 - ease((t - 3.1) / 1.4),
+            comes = ease((t - 1.3) / 1.7); // only when the paper falls back, since the painter may have moved the thing
         if (each) { spin = 0; yaw = 2 * Math.PI * ease((t - 3.4) / round); } else if (!held && !touched && t > 3.4 && !calm) spin = mix(spin, .0075, .02); else if (touched) spin *= .94;
         yaw += spin; canvas.dataset.time = t.toFixed(2);
         // first the paper fills the canvas, then the camera goes to where it sees all of the thing

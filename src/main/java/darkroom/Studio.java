@@ -269,10 +269,11 @@ public class Studio {
 
     /**
      * @param from   the picture whose thing is to stand in space
+     * @param seed   another one gives another back, which nobody has seen; 1 if it is missing
      * @param agreed whether you agree to the licence of DINOv3, which is asked before the download
      * @param id     as in {@link Order}
      */
-    public record Solid(String from, Boolean agreed, String id) {
+    public record Solid(String from, Long seed, Boolean agreed, String id) {
     }
 
     /** Takes the main thing out of a picture and makes it in space, so that you can walk around it. */
@@ -294,21 +295,18 @@ public class Studio {
         if (!Boolean.TRUE.equals(order.agreed()) && !Files.TO_SCULPT.stream().allMatch(Files::there)) {
             return Multi.createFrom().item(problem("Agree to the DINOv3 License first."));
         }
-        return queue(order.id(), SEED, new Download("the sculptor", Files.TO_SCULPT), 6.2, null, tell -> object(order.from(), earlier, frame, tell));
+        long seed = order.seed() == null ? 1 : order.seed();
+        return queue(order.id(), seed, new Download("the sculptor", Files.TO_SCULPT), 6.2, null, tell -> object(order.from(), seed, earlier, frame, tell));
     }
 
-    private static final int SEED = 1;
-
-    private void object(String from, float[] earlier, Frame frame, Consumer<News> tell) throws IOException {
+    private void object(String from, long seed, float[] earlier, Frame frame, Consumer<News> tell) throws IOException {
         long start = System.nanoTime();
-        var wall = Cutout.Wall.least(Enlargement.colours(javax.imageio.ImageIO.read(GALLERY.resolve(from).toFile())));
-        String prompt = Cutout.words(wall);
-        Tensor words = read(prompt, Artist.FLUX_2, SEED, tell).onGpu();
+        Tensor words = read(Cutout.WORDS, Artist.FLUX_2, seed, tell).onGpu();
         Tensor before = Tensor.persistent(Tensor.of(earlier, 1, frame.patches(), Painter.CHANNELS));
         float[] painted;
         try {
-            painted = paint(new Job(prompt, earlier, frame, from, false, frame, SEED, 1, Artist.FLUX_2, null, null, null, null), 0, words, before, start,
-                    news -> tell.accept(new News("Cutting out", news.step(), news.seconds(), news.preview(), null, SEED, null)));
+            painted = paint(new Job(Cutout.WORDS, earlier, frame, from, false, frame, seed, 1, Artist.FLUX_2, null, null, null, null), 0, words, before, start,
+                    news -> tell.accept(new News("Cutting out", news.step(), news.seconds(), news.preview(), null, seed, null)));
         } finally {
             words.release();
             before.release();
@@ -324,11 +322,11 @@ public class Studio {
             return;
         }
         long sculpting = System.nanoTime();
-        byte[] spots = Statue.make(thing.colours(), Cutout.SIDE, Sculptor.STEPS, SEED, (stage, step) -> tell.accept(new News(switch (stage) {
+        byte[] spots = Statue.make(thing.colours(), Cutout.SIDE, Sculptor.STEPS, seed, (stage, step) -> tell.accept(new News(switch (stage) {
             case LOOKING -> "Looking at it";
             case SCULPTING -> "Sculpting";
             case CASTING -> "Casting";
-        }, step, since(start), null, null, SEED, null)));
+        }, step, since(start), null, null, seed, null)));
         monitor.took("sculpt", "jitNN", "GPU", System.nanoTime() - sculpting);
         java.nio.file.Files.createDirectories(objectOf(from).getParent());
         java.nio.file.Files.writeString(boxOf(from), String.join(" ", java.util.Arrays.stream(thing.box()).mapToObj(String::valueOf).toList()));
@@ -336,7 +334,7 @@ public class Studio {
         java.nio.file.Files.write(part, spots);
         java.nio.file.Files.move(part, objectOf(from), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         System.gc(); // as in enlarge
-        tell.accept(new News("Done", Sculptor.STEPS, since(start), null, from, SEED, null));
+        tell.accept(new News("Done", Sculptor.STEPS, since(start), null, from, seed, null));
         LOG.infof("%d spots from %s in %.1f s", spots.length / Caster.BYTES, from, since(start));
     }
 
