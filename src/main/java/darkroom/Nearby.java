@@ -30,6 +30,10 @@ final class Nearby {
 
     /** @param wide questions, keys and values of each place, one after the other, and of each its heads */
     static void see(Emitter e, HalfFloatArray wide, HalfFloatArray y, int heads, int rows, int cols) {
+        if (e.isMetal()) {
+            MetalNearby.see(e, wide, y, heads, rows, cols);
+            return;
+        }
         int groups = heads * Math.ceilDiv(rows, BLOCK) * Math.ceilDiv(cols, BLOCK);
         e.task(Emitter.blocks1D(groups, THREADS), (g, id) -> g.task(id, Nearby::see, e.context(), wide, y, heads, rows, cols));
     }
@@ -183,12 +187,12 @@ final class Nearby {
     }
 
     /** The first row or column that a place sees, if it sees so many. For a block: what its first place sees. */
-    private static int from(int place, int seen, int side) {
+    static int from(int place, int seen, int side) {
         return TornadoMath.min(TornadoMath.max(place - SEEN / 2, 0), side - seen);
     }
 
     /** The place in the picture of one that a block sees. */
-    private static int at(int seen, int wide, int firstRow, int firstCol, int cols) {
+    static int at(int seen, int wide, int firstRow, int firstCol, int cols) {
         return (firstRow + seen / wide) * cols + firstCol + seen % wide;
     }
 

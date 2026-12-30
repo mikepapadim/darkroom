@@ -5,8 +5,6 @@ import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.Shape;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.engine.Emitter;
-import ai.beestream.jitnn.kernels.GemmKernels;
-import ai.beestream.jitnn.natives.Libs;
 import uk.ac.manchester.tornado.api.KernelContext;
 import uk.ac.manchester.tornado.api.math.TornadoMath;
 import uk.ac.manchester.tornado.api.types.HalfFloat;
@@ -64,10 +62,10 @@ final class EnlargerLayer {
                 FloatArray y = e.f32(n.out(0));
                 var room = new Room(e, places);
                 moved(e, x, by, room.in(), places, 0, strength * 6 * WIDTH);
-                product(e, room.in(), n.in(3), room, room.wide(), e.f32(n.in(4)), places, GemmKernels.BIAS);
+                product(e, room.in(), n.in(3), room, room.wide(), e.f32(n.in(4)), places, false);
                 e.task(Emitter.blocks1D(2 * places * heads, 64), (g, id) -> g.task(id, EnlargerLayer::turn, e.context(), room.wide(), scaleQ, scaleK, cos, sin, places, heads));
                 Nearby.see(e, room.wide(), room.out(), heads, rows, cols);
-                product(e, room.out(), n.in(9), room, room.in(), e.f32(n.in(10)), places, GemmKernels.BIAS);
+                product(e, room.out(), n.in(9), room, room.in(), e.f32(n.in(10)), places, false);
                 int total = places * WIDTH;
                 e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::addBoth, e.context(), x, room.in(), by, always, y, total, WIDTH, (6 * strength + 2) * WIDTH, strength * WIDTH));
             }).build();
@@ -87,8 +85,8 @@ final class EnlargerLayer {
             int from = done;
             int count = Math.min(most, places - from);
             moved(e, x, by, room.in(), count, from, first);
-            product(e, room.in(), n.in(2), room, room.wide(), nothing, count, GemmKernels.BIAS | GemmKernels.GELU);
-            product(e, room.wide(), n.in(3), room, room.out(), null, count, 0);
+            product(e, room.in(), n.in(2), room, room.wide(), nothing, count, true);
+            product(e, room.wide(), n.in(3), room, room.out(), null, count, false);
             int total = count * WIDTH;
             e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::add, e.context(), x, room.out(), by, y, total, WIDTH, from * WIDTH, first + 2 * WIDTH));
         }
@@ -103,7 +101,7 @@ final class EnlargerLayer {
         FloatArray y = e.f32(n.out(0));
         var room = new Room(e, places);
         e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::halved, e.context(), x, room.in(), total));
-        product(e, room.in(), e.f16(n.in(1)), WIDTH, room.out(), places);
+        Kernels.product(e, room.in(), e.f16(n.in(1)), room.out(), null, places, WIDTH, WIDTH, false);
         e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::bridged, e.context(), x, room.out(), bias, y, total, WIDTH));
     }).build();
 
@@ -117,7 +115,7 @@ final class EnlargerLayer {
                 FloatArray y = e.f32(n.out(0));
                 var room = new Room(e, places);
                 moved(e, e.f32(n.in(0)), e.f16(n.in(1)), room.in(), places, 0, 0);
-                product(e, room.in(), e.f16(n.in(2)), width, room.out(), places);
+                Kernels.product(e, room.in(), e.f16(n.in(2)), room.out(), null, places, width, WIDTH, false);
                 e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::left, e.context(), room.out(), bias, y, total, width));
             }).build();
 
@@ -142,19 +140,15 @@ final class EnlargerLayer {
         Kernels.moved(e, x, by, y, places, WIDTH, from, first, places, places, 1e-5f);
     }
 
-    private static void product(Emitter e, HalfFloatArray x, Tensor weight, Room room, HalfFloatArray y, FloatArray bias, int places, int after) {
+    private static void product(Emitter e, HalfFloatArray x, Tensor weight, Room room, HalfFloatArray y, FloatArray bias, int places, boolean gelu) {
         int total = weight.numel();
         ByteArray packed = e.blocks(weight);
-        e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::unpacked, e.context(), packed, room.weight(), total));
-        if (!Libs.gemmHalfOut(e, x, room.weight(), y, bias, places, weight.dim(0), weight.dim(1), 0, 1, after)) {
-            throw new IllegalStateException("no 16-bit product: cuBLAS is missing");
+        if (e.isMetal()) {
+            Metal.unpackBytes(e, packed, room.weight(), total);
+        } else {
+            e.task(Emitter.grid1D(total), (g, id) -> g.task(id, EnlargerLayer::unpacked, e.context(), packed, room.weight(), total));
         }
-    }
-
-    private static void product(Emitter e, HalfFloatArray x, HalfFloatArray weight, int width, HalfFloatArray y, int places) {
-        if (!Libs.gemmHalfOut(e, x, weight, y, null, places, width, WIDTH, 0, 1, 0)) {
-            throw new IllegalStateException("no 16-bit product: cuBLAS is missing");
-        }
+        Kernels.product(e, x, room.weight(), y, bias, places, weight.dim(0), weight.dim(1), gelu);
     }
 
     /** 32 numbers of 8 bits after the scale that they share. */

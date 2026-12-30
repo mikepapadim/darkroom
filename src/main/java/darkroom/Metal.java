@@ -35,6 +35,7 @@ final class Metal {
     private static final int PIECE = 16;
 
     private static final float SCALE = 0.088388347648f; // 1 / sqrt(128)
+    private static final float NEVER = -3.0e30f;
 
     private Metal() {
     }
@@ -55,7 +56,7 @@ final class Metal {
         int runs = n.out(0).numel() / 32;
         ByteArray packed = e.blocks(n.in(0));
         HalfFloatArray y = e.f16(n.out(0));
-        e.task(Emitter.grid1D(runs), (g, id) -> g.task(id, Metal::unpacked, e.context(), packed, y, runs));
+        e.task(Emitter.grid1D(runs), (g, id) -> g.task(id, Metal::unpacked, e.context(), packed, y, runs, 32, 32, 0));
     }).build();
 
     /**
@@ -83,7 +84,7 @@ final class Metal {
         HalfFloatArray k = byHead[1];
         HalfFloatArray v = byHead[2];
         FloatArray y = e.f32(n.out(0));
-        e.task(Emitter.blocks1D(heads * Emitter.ceilDiv(words, 64), LOOKING), (g, id) -> g.task(id, Metal::attention, e.context(), q, k, v, y, words, padded, heads));
+        e.task(Emitter.blocks1D(heads * Emitter.ceilDiv(words, 64), LOOKING), (g, id) -> g.task(id, Metal::attention, e.context(), q, k, v, y, words, padded, heads, 0));
     }).build();
 
     /** What attention saw [1, words, seen], and beside it the gated numbers that follow the first 3 * seen of the wide table, in 16 bits. */
@@ -119,7 +120,28 @@ final class Metal {
         HalfFloatArray k = byHead[1];
         HalfFloatArray v = byHead[2];
         FloatArray y = e.f32(n.out(0));
-        e.task(Emitter.blocks1D(heads * Emitter.ceilDiv(words, 64), LOOKING), (g, id) -> g.task(id, Metal::attention, e.context(), q, k, v, y, words, padded, heads));
+        e.task(Emitter.blocks1D(heads * Emitter.ceilDiv(words, 64), LOOKING), (g, id) -> g.task(id, Metal::attention, e.context(), q, k, v, y, words, padded, heads, 0));
+    }).build();
+
+    /** Questions, keys and values of each word [1, words, 3 * heads * 128] side by side, normalised and turned already. Their scores may be of any size. */
+    private static final CustomOp PACKED_ATTENTION = CustomOp.builder("darkroomMetalPackedAttention").inputs(DType.F16).output((in, a) -> Shape.of(1, in[0].dim(1), in[0].dim(2) / 3), DType.F32).launch((e, n) -> {
+        int words = n.in(0).dim(1);
+        int heads = n.in(0).dim(2) / 3 / 128;
+        int padded = Emitter.ceilDiv(words, 32) * 32;
+        int numbers = heads * padded * 128;
+        HalfFloatArray from = e.f16(n.in(0));
+        var byHead = new HalfFloatArray[3];
+        for (int i = 0; i < 3; i++) {
+            int part = i;
+            HalfFloatArray to = e.sharedScratchF16("darkroomMetalByHead" + i, numbers);
+            byHead[i] = to;
+            e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Metal::partByHead, e.context(), from, to, numbers, words, padded, heads, part));
+        }
+        HalfFloatArray q = byHead[0];
+        HalfFloatArray k = byHead[1];
+        HalfFloatArray v = byHead[2];
+        FloatArray y = e.f32(n.out(0));
+        e.task(Emitter.blocks1D(heads * Emitter.ceilDiv(words, 64), LOOKING), (g, id) -> g.task(id, Metal::attention, e.context(), q, k, v, y, words, padded, heads, 1));
     }).build();
 
     private static final CustomOp GATED = CustomOp.builder("darkroomMetalGated").inputs(DType.F32).output((in, a) -> Shape.of(in[0].dim(0), in[0].dim(1), in[0].dim(2) / 2), DType.F32).launch((e, n) -> {
@@ -150,26 +172,30 @@ final class Metal {
                 e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Metal::norm, e.context(), x, ofGroups, weight, bias, y, total, rows, cols, channels, border, silu));
             }).build();
 
-    /** Every point becomes as many points down and across as the attribute says, with an empty border of one point around the picture. */
+    /** Every point becomes as many points down and across as the first attribute says. An empty border of one point follows the picture, and with 1 as the second attribute also goes before it. */
     private static final CustomOp ENLARGE = CustomOp.builder("darkroomMetalEnlarge").inputs(DType.F16)
-            .output((in, a) -> Shape.of(1, in[0].dim(1) * a[0] + 2, in[0].dim(2) * a[0] + 2, in[0].dim(3)), DType.F16).launch((e, n) -> {
+            .output((in, a) -> Shape.of(1, in[0].dim(1) * a[0] + 1 + a[1], in[0].dim(2) * a[0] + 1 + a[1], in[0].dim(3)), DType.F16).launch((e, n) -> {
                 int rows = n.in(0).dim(1);
                 int cols = n.in(0).dim(2);
                 int channels = n.in(0).dim(3);
                 int total = n.out(0).numel();
                 int times = n.iattr[0];
+                int before = n.iattr[1];
                 HalfFloatArray x = e.f16(n.in(0));
                 HalfFloatArray y = e.f16(n.out(0));
-                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Metal::enlarge, e.context(), x, y, total, rows, cols, channels, times));
+                e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Metal::enlarge, e.context(), x, y, total, rows, cols, channels, times, before));
             }).build();
 
     /**
      * A convolution of a picture that has its border already. Inputs: x, which may have more
-     * channels than the weight looks at, the weight [out, size * size, in] with in a multiple of 16 and out one of 64, and the bias.
+     * channels than the weight looks at, the weight [out, size * size, in] with in a multiple of 16 and out one of 64, and the bias. Attributes: the size, and
+     * how many points the weight moves on each time.
      */
     private static final CustomOp CONVOLUTION = CustomOp.builder("darkroomMetalConvolution").inputs(DType.F16, DType.F16, DType.F32)
-            .output((in, a) -> Shape.of(1, in[0].dim(1) - a[0] + 1, in[0].dim(2) - a[0] + 1, in[1].dim(0)), DType.F16).launch((e, n) -> {
+            .output((in, a) -> Shape.of(1, (in[0].dim(1) - a[0]) / a[1] + 1, (in[0].dim(2) - a[0]) / a[1] + 1, in[1].dim(0)), DType.F16).launch((e, n) -> {
                 int size = n.iattr[0];
+                int stride = n.iattr[1];
+                int wide = n.in(0).dim(2);
                 int rows = n.out(0).dim(1);
                 int cols = n.out(0).dim(2);
                 int channels = n.in(0).dim(3) / PIECE;
@@ -180,7 +206,7 @@ final class Metal {
                 FloatArray bias = e.f32(n.in(2));
                 HalfFloatArray y = e.f16(n.out(0));
                 int runs = rows * Emitter.ceilDiv(cols, 8);
-                e.task(Emitter.blocks1D(Emitter.ceilDiv(runs, 8) * (out / 64), THREADS), (g, id) -> g.task(id, Metal::convolution, e.context(), x, weight, bias, y, rows, cols, channels, in, out, size));
+                e.task(Emitter.blocks1D(Emitter.ceilDiv(runs, 8) * (out / 64), THREADS), (g, id) -> g.task(id, Metal::convolution, e.context(), x, weight, bias, y, rows, cols, wide, channels, in, out, size, stride));
             }).build();
 
     /** Rows that {@link #product} needs. */
@@ -191,6 +217,26 @@ final class Metal {
             throw new IllegalArgumentException("no Metal product for " + x.shape() + " and " + weight.shape());
         }
         return PRODUCT.apply(x, weight);
+    }
+
+    /**
+     * x [rows, in] times the transpose of the weight [out, in], all in 16 bits, inside another operation. The limits are those of {@link #product}.
+     *
+     * @param bias for each column, or null
+     */
+    static void halfProduct(Emitter e, HalfFloatArray x, HalfFloatArray weight, HalfFloatArray y, FloatArray bias, int rows, int out, int in, boolean gelu) {
+        if (rows < FEWEST || out < 64 || in % PIECE != 0) {
+            throw new IllegalArgumentException("no Metal product for " + rows + " rows and a weight of " + out + " x " + in);
+        }
+        FloatArray more = bias == null ? e.constantF32(new float[out]) : bias;
+        int groups = Emitter.ceilDiv(rows, 64) * Emitter.ceilDiv(out, 64);
+        int pieces = in / PIECE;
+        int after = gelu ? 1 : 0;
+        e.task(Emitter.blocks1D(groups, THREADS), (g, id) -> g.task(id, Metal::halfProduct, e.context(), x, weight, more, y, rows, out, pieces, after));
+    }
+
+    static Tensor packedAttention(Tensor packed) {
+        return PACKED_ATTENTION.apply(packed);
     }
 
     static Tensor unpacked(Tensor weight) {
@@ -220,11 +266,16 @@ final class Metal {
     }
 
     static Tensor enlarge(Tensor x, int times) {
-        return ENLARGE.apply(new int[] {times}, new float[0], x);
+        return ENLARGE.apply(new int[] {times, 1}, new float[0], x);
     }
 
-    static Tensor convolution(Tensor x, Tensor weight, Tensor bias, int size) {
-        return CONVOLUTION.apply(new int[] {size}, new float[0], x, weight, bias);
+    /** An empty row below the picture, and an empty column to its right. */
+    static Tensor edged(Tensor x) {
+        return ENLARGE.apply(new int[] {1, 0}, new float[0], x);
+    }
+
+    static Tensor convolution(Tensor x, Tensor weight, Tensor bias, int size, int stride) {
+        return CONVOLUTION.apply(new int[] {size, stride}, new float[0], x, weight, bias);
     }
 
     private static Matrix8x8Float add(KernelContext kc, Matrix8x8Half a, Matrix8x8Half b, Matrix8x8Float sum) {
@@ -326,10 +377,138 @@ final class Metal {
         kc.simdgroupMatrixStore(c32, y, at3 + 16, cols); kc.simdgroupMatrixStore(c33, y, at3 + 24, cols);
     }
 
-    /** 32 weights with one scale and one offset. A block has 256: two numbers, the scales and offsets of 6 bits that multiply them, and 4 bits for each weight. */
-    static void unpacked(KernelContext kc, ByteArray packed, HalfFloatArray y, int runs) {
+    /** The same as {@link #product}, with a bias, and in 16 bits. The sums meet in the near memory, so that they need no table of 32 bits. */
+    static void halfProduct(KernelContext kc, HalfFloatArray x, HalfFloatArray weight, FloatArray bias, HalfFloatArray y, int rows, int cols, int pieces, int gelu) {
+        int k = pieces * PIECE;
+        HalfFloat[] a = kc.allocateHalfFloatLocalArray(64 * 20);
+        HalfFloat[] b = kc.allocateHalfFloatLocalArray(16 * 68);
+        float[] sums = kc.allocateFloatLocalArray(64 * 64);
+        int thread = kc.localIdx;
+        int across = (cols + 63) / 64;
+        int row = TornadoMath.min(kc.groupIdx / across * 64, rows - 64);
+        int col = TornadoMath.min(kc.groupIdx % across * 64, cols - 64);
+        int down = thread / 64 * 32;
+        int right = thread / 32 % 2 * 32;
+        // each thread brings 4 numbers of two rows
+        int line = thread / 4;
+        int place = thread % 4 * 4;
+        int fromX = (row + line) * k + place;
+        int fromWeight = (col + line) * k + place;
+        int further = 32 * k;
+        Half4 x0 = x.getHalf4(fromX);
+        Half4 x1 = x.getHalf4(fromX + further);
+        Half4 w0 = weight.getHalf4(fromWeight);
+        Half4 w1 = weight.getHalf4(fromWeight + further);
+        Matrix8x8Float c00 = kc.simdgroupMatrixZero(); Matrix8x8Float c01 = kc.simdgroupMatrixZero();
+        Matrix8x8Float c02 = kc.simdgroupMatrixZero(); Matrix8x8Float c03 = kc.simdgroupMatrixZero();
+        Matrix8x8Float c10 = kc.simdgroupMatrixZero(); Matrix8x8Float c11 = kc.simdgroupMatrixZero();
+        Matrix8x8Float c12 = kc.simdgroupMatrixZero(); Matrix8x8Float c13 = kc.simdgroupMatrixZero();
+        Matrix8x8Float c20 = kc.simdgroupMatrixZero(); Matrix8x8Float c21 = kc.simdgroupMatrixZero();
+        Matrix8x8Float c22 = kc.simdgroupMatrixZero(); Matrix8x8Float c23 = kc.simdgroupMatrixZero();
+        Matrix8x8Float c30 = kc.simdgroupMatrixZero(); Matrix8x8Float c31 = kc.simdgroupMatrixZero();
+        Matrix8x8Float c32 = kc.simdgroupMatrixZero(); Matrix8x8Float c33 = kc.simdgroupMatrixZero();
+        for (int p = 0; p < k; p += 16) {
+            a[line * 20 + place] = x0.getX();
+            a[line * 20 + place + 1] = x0.getY();
+            a[line * 20 + place + 2] = x0.getZ();
+            a[line * 20 + place + 3] = x0.getW();
+            a[(line + 32) * 20 + place] = x1.getX();
+            a[(line + 32) * 20 + place + 1] = x1.getY();
+            a[(line + 32) * 20 + place + 2] = x1.getZ();
+            a[(line + 32) * 20 + place + 3] = x1.getW();
+            b[(place) * 68 + line] = w0.getX();
+            b[(place + 1) * 68 + line] = w0.getY();
+            b[(place + 2) * 68 + line] = w0.getZ();
+            b[(place + 3) * 68 + line] = w0.getW();
+            b[(place) * 68 + line + 32] = w1.getX();
+            b[(place + 1) * 68 + line + 32] = w1.getY();
+            b[(place + 2) * 68 + line + 32] = w1.getZ();
+            b[(place + 3) * 68 + line + 32] = w1.getW();
+            kc.localBarrier();
+            if (p + 16 < k) {
+                x0 = x.getHalf4(fromX + p + 16);
+                x1 = x.getHalf4(fromX + further + p + 16);
+                w0 = weight.getHalf4(fromWeight + p + 16);
+                w1 = weight.getHalf4(fromWeight + further + p + 16);
+            }
+            for (int q = 0; q < 16; q += 8) {
+                Matrix8x8Half a0 = kc.simdgroupMatrixLoad(a, (down + 0) * 20 + q, 20);
+                Matrix8x8Half a1 = kc.simdgroupMatrixLoad(a, (down + 8) * 20 + q, 20);
+                Matrix8x8Half a2 = kc.simdgroupMatrixLoad(a, (down + 16) * 20 + q, 20);
+                Matrix8x8Half a3 = kc.simdgroupMatrixLoad(a, (down + 24) * 20 + q, 20);
+                Matrix8x8Half b0 = kc.simdgroupMatrixLoad(b, q * 68 + right + 0, 68);
+                Matrix8x8Half b1 = kc.simdgroupMatrixLoad(b, q * 68 + right + 8, 68);
+                Matrix8x8Half b2 = kc.simdgroupMatrixLoad(b, q * 68 + right + 16, 68);
+                Matrix8x8Half b3 = kc.simdgroupMatrixLoad(b, q * 68 + right + 24, 68);
+                c00 = add(kc, a0, b0, c00); c01 = add(kc, a0, b1, c01);
+                c02 = add(kc, a0, b2, c02); c03 = add(kc, a0, b3, c03);
+                c10 = add(kc, a1, b0, c10); c11 = add(kc, a1, b1, c11);
+                c12 = add(kc, a1, b2, c12); c13 = add(kc, a1, b3, c13);
+                c20 = add(kc, a2, b0, c20); c21 = add(kc, a2, b1, c21);
+                c22 = add(kc, a2, b2, c22); c23 = add(kc, a2, b3, c23);
+                c30 = add(kc, a3, b0, c30); c31 = add(kc, a3, b1, c31);
+                c32 = add(kc, a3, b2, c32); c33 = add(kc, a3, b3, c33);
+            }
+            kc.localBarrier();
+        }
+        kc.simdgroupMatrixStore(c00, sums, (down + 0) * 64 + right + 0, 64); kc.simdgroupMatrixStore(c01, sums, (down + 0) * 64 + right + 8, 64);
+        kc.simdgroupMatrixStore(c02, sums, (down + 0) * 64 + right + 16, 64); kc.simdgroupMatrixStore(c03, sums, (down + 0) * 64 + right + 24, 64);
+        kc.simdgroupMatrixStore(c10, sums, (down + 8) * 64 + right + 0, 64); kc.simdgroupMatrixStore(c11, sums, (down + 8) * 64 + right + 8, 64);
+        kc.simdgroupMatrixStore(c12, sums, (down + 8) * 64 + right + 16, 64); kc.simdgroupMatrixStore(c13, sums, (down + 8) * 64 + right + 24, 64);
+        kc.simdgroupMatrixStore(c20, sums, (down + 16) * 64 + right + 0, 64); kc.simdgroupMatrixStore(c21, sums, (down + 16) * 64 + right + 8, 64);
+        kc.simdgroupMatrixStore(c22, sums, (down + 16) * 64 + right + 16, 64); kc.simdgroupMatrixStore(c23, sums, (down + 16) * 64 + right + 24, 64);
+        kc.simdgroupMatrixStore(c30, sums, (down + 24) * 64 + right + 0, 64); kc.simdgroupMatrixStore(c31, sums, (down + 24) * 64 + right + 8, 64);
+        kc.simdgroupMatrixStore(c32, sums, (down + 24) * 64 + right + 16, 64); kc.simdgroupMatrixStore(c33, sums, (down + 24) * 64 + right + 24, 64);
+        kc.localBarrier();
+        for (int i = thread; i < 64 * 64; i += THREADS) {
+            float v = sums[i] + bias.get(col + i % 64);
+            if (gelu == 1) {
+                v = gelu(v);
+            }
+            y.set((row + i / 64) * cols + col + i % 64, new HalfFloat(v));
+        }
+    }
+
+    /** x times the share of a normal distribution that lies below x, after formula 7.1.26 of Abramowitz and Stegun, which is off by at most 0.00000015. */
+    private static float gelu(float x) {
+        float z = TornadoMath.abs(x) * 0.70710678f;
+        float t = 1.0f / (1.0f + 0.3275911f * z);
+        float above = 0.5f * t * (0.254829592f + t * (-0.284496736f + t * (1.421413741f + t * (-1.453152027f + t * 1.061405429f)))) * TornadoMath.exp(-z * z);
+        return x < 0 ? x * above : x * (1.0f - above);
+    }
+
+    /** Unpacks a weight of 4 bits (Q4_K) into a table with so many columns, beginning at one of its numbers. */
+    static void unpack(Emitter e, ByteArray packed, HalfFloatArray y, int total, int width, int cols, int first) {
+        int runs = total / 32;
+        e.task(Emitter.grid1D(runs), (g, id) -> g.task(id, Metal::unpacked, e.context(), packed, y, runs, width, cols, first));
+    }
+
+    /** Unpacks a weight of 8 bits (Q8_0). */
+    static void unpackBytes(Emitter e, ByteArray packed, HalfFloatArray y, int total) {
+        int runs = total / 32;
+        e.task(Emitter.grid1D(runs), (g, id) -> g.task(id, Metal::unpackedBytes, e.context(), packed, y, runs));
+    }
+
+    /** 32 weights of 8 bits after the scale that they share. */
+    static void unpackedBytes(KernelContext kc, ByteArray packed, HalfFloatArray y, int runs) {
         int run = kc.globalIdx;
         if (run < runs) {
+            int block = run * 34;
+            float scale = number(packed.get(block) & 0xff, packed.get(block + 1) & 0xff);
+            for (int i = 0; i < 32; i++) {
+                y.set(run * 32 + i, new HalfFloat(scale * packed.get(block + 2 + i)));
+            }
+        }
+    }
+
+    /**
+     * 32 weights with one scale and one offset. A block has 256: two numbers, the scales and offsets of 6 bits that multiply them, and 4 bits for each weight. Rows of
+     * {@code width} weights go into a table with {@code cols} columns.
+     */
+    static void unpacked(KernelContext kc, ByteArray packed, HalfFloatArray y, int runs, int width, int cols, int first) {
+        int run = kc.globalIdx;
+        if (run < runs) {
+            int to = first + run * 32 / width * cols + run * 32 % width;
             int block = run / 8 * 144;
             int j = run % 8;
             int low = packed.get(block + 4 + j % 4) & 0xff;
@@ -342,7 +521,7 @@ final class Metal {
             int from = block + 16 + j / 2 * 32;
             int shift = j % 2 * 4;
             for (int i = 0; i < 32; i++) {
-                y.set(run * 32 + i, new HalfFloat(step * ((packed.get(from + i) & 0xff) >> shift & 15) - least));
+                y.set(to + i, new HalfFloat(step * ((packed.get(from + i) & 0xff) >> shift & 15) - least));
             }
         }
     }
@@ -428,6 +607,20 @@ final class Metal {
         }
     }
 
+    /** Questions (part 0), keys (1) or values (2) [1, words, 3 * heads * 128] to [heads, padded, 128], with zeros after the last word. */
+    static void partByHead(KernelContext kc, HalfFloatArray x, HalfFloatArray y, int numbers, int words, int padded, int heads, int part) {
+        int i = kc.globalIdx;
+        if (i < numbers) {
+            int word = i / 128 % padded;
+            int head = i / (128 * padded);
+            float value = 0.0f;
+            if (word < words) {
+                value = x.get((word * 3 * heads + part * heads + head) * 128 + i % 128).getFloat32();
+            }
+            y.set(i, new HalfFloat(value));
+        }
+    }
+
     /** The SiLU of the first half of each row, times the second half. */
     static void gated(KernelContext kc, FloatArray x, FloatArray y, int total, int width) {
         int i = kc.globalIdx;
@@ -440,20 +633,27 @@ final class Metal {
 
     /**
      * 64 words of one head, 8 for each simdgroup; they look at 32 words at a time. The softmax does not look for the largest score first, as others
-     * do: questions and keys come out of a norm, whose scales in this network keep every score between -68 and 68, and e^68 times the number of
-     * words still fits into 32 bits.
+     * do: questions and keys come out of a norm, whose scales in FLUX.2 and MOSS-Image keep every score between -68 and 68, and e^68 times the number of
+     * words still fits into 32 bits. In FLUX.3 they may be larger: with {@code careful} at 1, all shares are taken from the largest score so far, and what was
+     * added up before becomes smaller when a larger one comes.
      */
-    static void attention(KernelContext kc, HalfFloatArray q, HalfFloatArray k, HalfFloatArray v, FloatArray y, int words, int padded, int heads) {
+    static void attention(KernelContext kc, HalfFloatArray q, HalfFloatArray k, HalfFloatArray v, FloatArray y, int words, int padded, int heads, int careful) {
         HalfFloat[] keys = kc.allocateHalfFloatLocalArray(32 * 128);
         HalfFloat[] values = kc.allocateHalfFloatLocalArray(32 * 128);
         float[] shares = kc.allocateFloatLocalArray(64 * 32);
+        float[] most = kc.allocateFloatLocalArray(8 * 64);
         int thread = kc.localIdx;
         int lane = thread % 32;
         int mine = thread / 32 * 8 * 32;
+        int ours = thread / 32 * 64;
         int head = kc.groupIdx % heads;
         int row = TornadoMath.min(kc.groupIdx / heads * 64 + thread / 32 * 8, words - 8);
         int from = head * padded * 128;
         int at = from + row * 128;
+        // the largest score of each row so far
+        float least = careful == 1 ? NEVER : 0.0f;
+        float m0 = least; float m1 = least; float m2 = least; float m3 = least;
+        float m4 = least; float m5 = least; float m6 = least; float m7 = least;
         // what this thread has seen of the total of each row
         float t0 = 0.0f; float t1 = 0.0f; float t2 = 0.0f; float t3 = 0.0f;
         float t4 = 0.0f; float t5 = 0.0f; float t6 = 0.0f; float t7 = 0.0f;
@@ -523,15 +723,80 @@ final class Metal {
             kc.simdgroupMatrixStore(s0, shares, mine + 0, 32); kc.simdgroupMatrixStore(s1, shares, mine + 8, 32);
             kc.simdgroupMatrixStore(s2, shares, mine + 16, 32); kc.simdgroupMatrixStore(s3, shares, mine + 24, 32);
             kc.localBarrier();
+            if (careful == 1) {
+                // each thread looks at 8 scores of one row
+                float largest = NEVER;
+                for (int i = 0; i < 8; i++) {
+                    if (key + lane / 8 * 8 + i < words) {
+                        largest = TornadoMath.max(largest, shares[mine + lane % 8 * 32 + lane / 8 * 8 + i] * SCALE);
+                    }
+                }
+                most[ours + lane] = largest;
+                kc.localBarrier();
+                float n0 = TornadoMath.max(m0, largest(most, ours + 0));
+                float n1 = TornadoMath.max(m1, largest(most, ours + 1));
+                float n2 = TornadoMath.max(m2, largest(most, ours + 2));
+                float n3 = TornadoMath.max(m3, largest(most, ours + 3));
+                float n4 = TornadoMath.max(m4, largest(most, ours + 4));
+                float n5 = TornadoMath.max(m5, largest(most, ours + 5));
+                float n6 = TornadoMath.max(m6, largest(most, ours + 6));
+                float n7 = TornadoMath.max(m7, largest(most, ours + 7));
+                float rise = n0 - m0 + n1 - m1 + n2 - m2 + n3 - m3 + n4 - m4 + n5 - m5 + n6 - m6 + n7 - m7;
+                kc.localBarrier();
+                float f0 = TornadoMath.exp(m0 - n0);
+                float f1 = TornadoMath.exp(m1 - n1);
+                float f2 = TornadoMath.exp(m2 - n2);
+                float f3 = TornadoMath.exp(m3 - n3);
+                float f4 = TornadoMath.exp(m4 - n4);
+                float f5 = TornadoMath.exp(m5 - n5);
+                float f6 = TornadoMath.exp(m6 - n6);
+                float f7 = TornadoMath.exp(m7 - n7);
+                // a matrix with these on its diagonal
+                int on0 = lane / 8;
+                int on1 = lane % 8;
+                float less = on0 == 0 ? f0 : on0 == 1 ? f1 : on0 == 2 ? f2 : f3;
+                float lower = on0 == 0 ? f4 : on0 == 1 ? f5 : on0 == 2 ? f6 : f7;
+                most[ours + lane] = on0 == on1 ? less : 0.0f;
+                most[ours + 32 + lane] = on0 + 4 == on1 ? lower : 0.0f;
+                kc.localBarrier();
+                m0 = n0; t0 *= f0;
+                m1 = n1; t1 *= f1;
+                m2 = n2; t2 *= f2;
+                m3 = n3; t3 *= f3;
+                m4 = n4; t4 *= f4;
+                m5 = n5; t5 *= f5;
+                m6 = n6; t6 *= f6;
+                m7 = n7; t7 *= f7;
+                if (rise > 0.0f) {
+                    Matrix8x8Float smaller = kc.simdgroupMatrixLoad(most, ours, 8);
+                    Matrix8x8Float none = kc.simdgroupMatrixZero();
+                    o0 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o0, none);
+                    o1 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o1, none);
+                    o2 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o2, none);
+                    o3 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o3, none);
+                    o4 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o4, none);
+                    o5 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o5, none);
+                    o6 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o6, none);
+                    o7 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o7, none);
+                    o8 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o8, none);
+                    o9 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o9, none);
+                    o10 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o10, none);
+                    o11 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o11, none);
+                    o12 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o12, none);
+                    o13 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o13, none);
+                    o14 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o14, none);
+                    o15 = kc.simdgroupMatrixMultiplyAccumulate(smaller, o15, none);
+                }
+            }
             float on = key + lane < words ? 1.0f : 0.0f;
-            float e0 = on * TornadoMath.exp(shares[mine + 0 + lane] * SCALE);
-            float e1 = on * TornadoMath.exp(shares[mine + 32 + lane] * SCALE);
-            float e2 = on * TornadoMath.exp(shares[mine + 64 + lane] * SCALE);
-            float e3 = on * TornadoMath.exp(shares[mine + 96 + lane] * SCALE);
-            float e4 = on * TornadoMath.exp(shares[mine + 128 + lane] * SCALE);
-            float e5 = on * TornadoMath.exp(shares[mine + 160 + lane] * SCALE);
-            float e6 = on * TornadoMath.exp(shares[mine + 192 + lane] * SCALE);
-            float e7 = on * TornadoMath.exp(shares[mine + 224 + lane] * SCALE);
+            float e0 = on * TornadoMath.exp(shares[mine + 0 + lane] * SCALE - m0);
+            float e1 = on * TornadoMath.exp(shares[mine + 32 + lane] * SCALE - m1);
+            float e2 = on * TornadoMath.exp(shares[mine + 64 + lane] * SCALE - m2);
+            float e3 = on * TornadoMath.exp(shares[mine + 96 + lane] * SCALE - m3);
+            float e4 = on * TornadoMath.exp(shares[mine + 128 + lane] * SCALE - m4);
+            float e5 = on * TornadoMath.exp(shares[mine + 160 + lane] * SCALE - m5);
+            float e6 = on * TornadoMath.exp(shares[mine + 192 + lane] * SCALE - m6);
+            float e7 = on * TornadoMath.exp(shares[mine + 224 + lane] * SCALE - m7);
             shares[mine + 0 + lane] = e0;
             t0 += e0;
             shares[mine + 32 + lane] = e1;
@@ -624,6 +889,11 @@ final class Metal {
         kc.simdgroupMatrixStore(kc.simdgroupMatrixMultiplyAccumulate(whole, o15, zero), y, to + 120, heads * 128);
     }
 
+    /** The largest score of a row, out of four parts. */
+    private static float largest(float[] most, int at) {
+        return TornadoMath.max(TornadoMath.max(most[at], most[at + 8]), TornadoMath.max(most[at + 16], most[at + 24]));
+    }
+
     /** Mean and variance of each line of each group of channels. */
     static void lineStatistics(KernelContext kc, HalfFloatArray x, FloatArray out, int groups, int rows, int cols, int channels) {
         int line = kc.globalIdx;
@@ -667,12 +937,13 @@ final class Metal {
         }
     }
 
-    static void enlarge(KernelContext kc, HalfFloatArray x, HalfFloatArray y, int total, int rows, int cols, int channels, int times) {
+    static void enlarge(KernelContext kc, HalfFloatArray x, HalfFloatArray y, int total, int rows, int cols, int channels, int times, int before) {
         int i = kc.globalIdx;
         if (i < total) {
             int channel = i % channels;
-            int col = i / channels % (cols * times + 2) - 1;
-            int row = i / channels / (cols * times + 2) - 1;
+            int wide = cols * times + 1 + before;
+            int col = i / channels % wide - before;
+            int row = i / channels / wide - before;
             float v = 0.0f;
             if (row >= 0 & row < rows * times & col >= 0 & col < cols * times) {
                 v = x.get((row / times * cols + col / times) * channels + channel).getFloat32();
@@ -682,8 +953,8 @@ final class Metal {
     }
 
     /** Eight runs of 8 points beside each other, and 64 channels: a product for each place that the weight looks at. */
-    static void convolution(KernelContext kc, HalfFloatArray x, HalfFloatArray weight, FloatArray bias, HalfFloatArray y, int rows, int cols, int channelPieces, int inPieces, int out,
-            int size) {
+    static void convolution(KernelContext kc, HalfFloatArray x, HalfFloatArray weight, FloatArray bias, HalfFloatArray y, int rows, int cols, int wide, int channelPieces, int inPieces,
+            int out, int size, int stride) {
         int channels = channelPieces * PIECE;
         int in = inPieces * PIECE;
         HalfFloat[] a = kc.allocateHalfFloatLocalArray(64 * 16);
@@ -695,10 +966,9 @@ final class Metal {
         int across = out / 64;
         int first = kc.groupIdx / across * 8;
         int channel = kc.groupIdx % across * 64;
-        int wide = cols + size - 1;
         int inRow = (cols + 7) / 8;
         int runs = rows * inRow;
-        int fromX = (start(TornadoMath.min(first + thread / 16, runs - 1), inRow, cols, wide) + thread / 2 % 8) * channels + thread % 2 * 8;
+        int fromX = (start(TornadoMath.min(first + thread / 16, runs - 1), inRow, cols, wide) + thread / 2 % 8) * stride * channels + thread % 2 * 8;
         int fromWeight = (channel + thread / 2) * size * size * in + thread % 2 * 8;
         Matrix8x8Float c00 = kc.simdgroupMatrixZero(); Matrix8x8Float c01 = kc.simdgroupMatrixZero();
         Matrix8x8Float c02 = kc.simdgroupMatrixZero(); Matrix8x8Float c03 = kc.simdgroupMatrixZero();

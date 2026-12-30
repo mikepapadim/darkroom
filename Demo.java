@@ -30,6 +30,7 @@
 //SOURCES src/main/java/darkroom/Layers.java
 //SOURCES src/main/java/darkroom/Mac.java
 //SOURCES src/main/java/darkroom/Metal.java
+//SOURCES src/main/java/darkroom/MetalNearby.java
 //SOURCES src/main/java/darkroom/Monitor.java
 //SOURCES src/main/java/darkroom/Morph.java
 //SOURCES src/main/java/darkroom/MossPainter.java
