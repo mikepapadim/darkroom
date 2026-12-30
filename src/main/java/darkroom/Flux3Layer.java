@@ -8,7 +8,6 @@ import ai.beestream.jitnn.Shape;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.engine.Emitter;
 import ai.beestream.jitnn.kernels.GgufKernels;
-import ai.beestream.jitnn.natives.Libs;
 import uk.ac.manchester.tornado.api.KernelContext;
 import uk.ac.manchester.tornado.api.math.TornadoMath;
 import uk.ac.manchester.tornado.api.types.HalfFloat;
@@ -56,7 +55,7 @@ final class Flux3Layer {
                     for (int i = 0; i < 3; i++) {
                         unpack(e, n.in(2 + i), weight, WIDTH, i * WIDTH * WIDTH);
                     }
-                    product(e, x, weight, y, rows, 3 * WIDTH, WIDTH);
+                    Kernels.product(e, x, weight, y, null, rows, 3 * WIDTH, WIDTH, false);
                     e.task(Emitter.blocks1D(2 * rows * HEADS, 64), (g, id) -> g.task(id, EnlargerLayer::turn, e.context(), y, scaleQ, scaleK, cos, sin, rows, HEADS));
                 }).build();
     }
@@ -83,11 +82,11 @@ final class Flux3Layer {
             HalfFloatArray weight = weight(e);
             Kernels.moved(e, x, by, moved, rows, WIDTH, 0, 0, second, third, 1e-6f);
             unpack(e, n.in(4), weight, WIDTH, 0);
-            product(e, moved, weight, wide, rows, 2 * INNER, WIDTH);
+            Kernels.product(e, moved, weight, wide, null, rows, 2 * INNER, WIDTH, false);
             e.task(Emitter.grid1D(numbers), (g, id) -> g.task(id, Flux3Layer::beside, e.context(), seen, wide, beside, numbers, WIDTH, INNER, 1 / SMALLER));
             unpack(e, n.in(3), weight, both, 0);
             unpack(e, n.in(5), weight, both, WIDTH);
-            product(e, beside, weight, moved, rows, WIDTH, both);
+            Kernels.product(e, beside, weight, moved, null, rows, WIDTH, both, false);
             e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Flux3Layer::add, e.context(), x, moved, by, y, total, WIDTH, second, third, SMALLER));
         }).build();
     }
@@ -111,14 +110,10 @@ final class Flux3Layer {
         ByteArray packed = e.blocks(weight);
         if (weight.dtype() == DType.Q6_K) {
             e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Flux3Layer::unpackedQ6, e.context(), packed, y, total, width, cols, from));
+        } else if (e.isMetal()) {
+            Metal.unpack(e, packed, y, total, width, cols, from);
         } else {
             e.task(Emitter.grid1D(total), (g, id) -> g.task(id, Flux3Layer::unpackedQ4, e.context(), packed, y, total, width, cols, from));
-        }
-    }
-
-    private static void product(Emitter e, HalfFloatArray x, HalfFloatArray weight, HalfFloatArray y, int rows, int out, int in) {
-        if (!Libs.gemmHalfOut(e, x, weight, y, null, rows, out, in, 0, 1, 0)) {
-            throw new IllegalStateException("no 16-bit product: cuBLAS is missing");
         }
     }
 

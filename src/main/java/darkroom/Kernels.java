@@ -10,6 +10,7 @@ import ai.beestream.jitnn.Shape;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.engine.Emitter;
 import ai.beestream.jitnn.engine.Node;
+import ai.beestream.jitnn.kernels.GemmKernels;
 import ai.beestream.jitnn.kernels.GgufKernels;
 import ai.beestream.jitnn.kernels.LowPrecision;
 import ai.beestream.jitnn.natives.Libs;
@@ -361,6 +362,20 @@ final class Kernels {
      */
     static void moved(Emitter e, FloatArray x, HalfFloatArray by, HalfFloatArray y, int rows, int width, int from, int first, int second, int third, float least) {
         e.task(Emitter.blocks1D(rows, 128), (g, id) -> g.task(id, Kernels::moved, e.context(), x, by, y, rows, width, from, first, second, third, least));
+    }
+
+    /**
+     * x [rows, in] times the transpose of the weight [out, in], all in 16 bits, inside another operation: with cuBLAS, or on a Mac with {@link Metal}.
+     *
+     * @param bias for each column, or null
+     * @param gelu whether this follows; cuBLAS only does it if there is a bias
+     */
+    static void product(Emitter e, HalfFloatArray x, HalfFloatArray weight, HalfFloatArray y, FloatArray bias, int rows, int out, int in, boolean gelu) {
+        if (e.isMetal()) {
+            Metal.halfProduct(e, x, weight, y, bias, rows, out, in, gelu);
+        } else if (!Libs.gemmHalfOut(e, x, weight, y, bias, rows, out, in, 0, 1, (bias == null ? 0 : GemmKernels.BIAS) | (gelu ? GemmKernels.GELU : 0))) {
+            throw new IllegalStateException("no 16-bit product: cuBLAS is missing");
+        }
     }
 
     /** Null if this packing has no kernel here. */

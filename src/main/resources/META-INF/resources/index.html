@@ -93,7 +93,7 @@
             <textarea id="prompt" aria-label="Describe the photograph" placeholder="Who or what, where, which light, which lens"></textarea>
             <div id="help"><button id="describe">Describe it for me</button><button id="undo" hidden>Back to my words</button><a href="https://github.com/qxoticai/qxotic" target="_blank" rel="noopener" title="Written on the CPU by jinfer, from Quixotic AI"><img src="jinfer.png" alt="" width="24" height="24">jinfer</a></div>
         </div>
-        <fieldset class="sizes" id="painter" style="flex: none" aria-label="Who paints"><label title="Reads and paints on the GPU"><input type="radio" name="painter" value="flux" checked>FLUX.2 klein</label><label title="Newer, and larger: a language model of 9 billion numbers reads your words on the CPU. 10 GB to download the first time"><input type="radio" name="painter" value="moss">MOSS-Image</label><label title="Follows your words most closely, also those that are to stand in the picture. 6 GB to download the first time" hidden><input type="radio" name="painter" value="flux3">FLUX.3 klein</label></fieldset>
+        <fieldset class="sizes" id="painter" style="flex: none" aria-label="Who paints"><label title="Reads and paints on the GPU"><input type="radio" name="painter" value="flux" checked>FLUX.2 klein</label><label title="Newer, and larger: a language model of 9 billion numbers reads your words on the CPU. 10 GB to download the first time"><input type="radio" name="painter" value="moss">MOSS-Image</label><label title="Follows your words most closely, also those that are to stand in the picture. 6 GB to download the first time"><input type="radio" name="painter" value="flux3">FLUX.3 klein</label></fieldset>
         <div id="terms" hidden>FLUX.3 has a licence of its own: free for yourself, and for a business below 5 million dollars of yearly revenue that filters or reviews its pictures. <a href="https://huggingface.co/unsloth/flux-3-image-klein/blob/67662613c10c92a1364cb3da8c6f7447977c7ce9/LICENSE.md" target="_blank" rel="noopener">Read it</a><button id="agree">I agree</button></div>
         <fieldset class="sizes" id="size" style="flex: none" aria-label="Size of the picture"><label><input type="radio" name="size" value="512">512</label><label><input type="radio" name="size" value="768">768</label><label><input type="radio" name="size" value="1024" checked>1024</label><label title="Four small pictures to choose from; print the best one large"><input type="radio" name="size" value="4">4 drafts</label></fieldset>
         <div class="row">
@@ -382,12 +382,12 @@
         more.push(enlarge, closer);
         $('sharp').decode().then(() => {
             const pixels = $('sharp').naturalWidth * $('sharp').naturalHeight;
-            enlarge.hidden = !nvidia || !name || 4 * pixels > MOST; closer.hidden = pixels < 2 ** 21;
+            enlarge.hidden = !name || 4 * pixels > MOST; closer.hidden = pixels < 2 ** 21;
         }, () => {});
         $('status').replaceChildren(text, ...more, a, Object.assign(document.createElement('button'), {textContent: 'Full screen', onclick: () => $('print').requestFullscreen()}));
     }
     // how much larger; the two answers take the place of the other buttons for a moment
-    const MOST = 2 ** 24; let nvidia = false;
+    const MOST = 2 ** 24;
     function sizes(name, back) {
         const {naturalWidth: w, naturalHeight: h} = $('sharp'), button = (textContent, onclick) => Object.assign(document.createElement('button'), {textContent, onclick});
         const large = [2, 4].filter(times => w * h * times * times <= MOST).map(times => button(`${times}x, ${w * times} \u00d7 ${h * times}`, () => { if (!$('go').disabled) make({from: name, times}); }));
@@ -623,8 +623,7 @@
             $('status').textContent = s.problem || s.text;
             if (s.problem) return;
         }
-        nvidia = s.nvidia; painter('flux3').parentElement.hidden = !nvidia;
-        if (nvidia && store('painter') === 'flux3') { painter('flux3').checked = true; $('painter').onchange(); }
+        if (store('painter') === 'flux3') { painter('flux3').checked = true; $('painter').onchange(); }
         if (s.gpu) $('card').textContent = s.gpu.replace('NVIDIA GeForce ', '');
         if ($('go').disabled) { $('go').disabled = false; $('status').textContent = ''; }
     })();

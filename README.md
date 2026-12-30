@@ -54,7 +54,13 @@ mistakes. Tiny blurred marks, as on the backs of books, became sharp, but still 
 
 With the PCIe link at generation 1. The native image took 7.5 s for its first one from 512 to 1024, and 5.2 to 5.4 s for the next.
 
-It needs an NVIDIA GPU, so the button is not there on a Mac. The first enlargement downloads 2.4 GB. An enlarged picture can be enlarged again up to 16 million pixels, but not changed.
+| On an M3 Pro | First | Next |
+|---|---:|---:|
+| 512 to 1024 | 11.2 s | 9.1 s |
+| 1024 to 2048 | 38.0 s | 37.6 s |
+| 1024 to 4096 | 156.7 s | |
+
+The first enlargement downloads 2.4 GB. An enlarged picture can be enlarged again up to 16 million pixels, but not changed.
 
 ## Wide and tall
 
@@ -85,7 +91,7 @@ FLUX.2 has the stronger colours. FLUX.3 takes 8 steps instead of 4. It also does
 
 **FLUX.3 has a licence of its own**, the [FLUX Kommunity License](https://huggingface.co/unsloth/flux-3-image-klein/blob/67662613c10c92a1364cb3da8c6f7447977c7ce9/LICENSE.md), and Darkroom asks you to agree
 before it downloads the network. In short: it is free for non-commercial use, and for commercial use if you and your affiliates have less than 5 million US dollars of yearly revenue and filter or review the
-pictures. The word list of Darkroom is not enough for that. The licence itself decides, not this summary. FLUX.2 and MOSS-Image are under the Apache License 2.0. FLUX.3 needs an NVIDIA GPU, so it is not offered on a Mac.
+pictures. The word list of Darkroom is not enough for that. The licence itself decides, not this summary. FLUX.2 and MOSS-Image are under the Apache License 2.0.
 
 | On an RTX 3070, networks loaded | FLUX.2 klein | MOSS-Image | FLUX.3 klein |
 |---|---|---|---|
@@ -239,7 +245,7 @@ enlargement, as the publishers do. Each place of the enlarger looks only at the 
 four tables, so that 4096 x 4096 pixels fit into 5.4 GB.
 
 On a Mac there is no cuBLAS or cuDNN. There, [`Metal`](src/main/java/darkroom/Metal.java) has the matrix product, attention, the norm and the convolution, in Java too:
-TornadoVM turns the 8 x 8 matrices of `KernelContext` into those that Apple's GPUs multiply in one instruction.
+TornadoVM turns the 8 x 8 matrices of `KernelContext` into those that Apple's GPUs multiply in one instruction. [`MetalNearby`](src/main/java/darkroom/MetalNearby.java) is the attention of the enlarger there.
 
 ## Is it right?
 
@@ -265,6 +271,14 @@ The painter multiplies in BF16, the type the model was published in, and the lib
 | First step of a wide picture, from an earlier one of another size | 0.999998 | 0.00212 |
 | Pixels of a wide picture | 1.000000 | 0.00035 |
 | Pixels | 1.000000 | 0.00033 |
+| FLUX.3: words, after 32 layers | 1.000000 | 0.00027 |
+| FLUX.3: first step | 0.999998 | 0.00212 |
+| FLUX.3: patches, after four steps | 0.999965 | 0.00840 |
+| FLUX.3: first step of a change | 0.999999 | 0.00117 |
+| Enlarger: points, from the scanner | 0.999566 | 0.02946 |
+| Enlarger: points, from those of the reference | 1.000000 | 0.00013 |
+| Enlarger: pixels, from the points of the reference | 1.000000 | 0.00018 |
+| Enlarger: the whole way | 0.999989 | 0.00459 |
 
 MOSS-Image is compared with its publishers' own pipeline and the transformers library in [`check/ref/moss.py`](check/ref/moss.py), with the same 4-bit weights:
 
@@ -343,6 +357,8 @@ fits beside a desktop that uses 1.2 GB. It took 32.2 s, and 26.9 s for the next 
 | Four drafts of 512 x 512, and a large print of one | 53.7 and 54.8 s |
 | A change | 93.5 s |
 | A description, on the CPU | 3.4 s, and 8.7 s while the GPU painted |
+| FLUX.3, with words read before: square, and wide | 81.4 and 79.4 s |
+| A change with FLUX.3 | 184.4 s |
 
 FLUX.3 is compared with diffusers and the transformers library in [`check/ref/flux3.py`](check/ref/flux3.py), with the same 4-bit weights:
 
@@ -353,7 +369,7 @@ FLUX.3 is compared with diffusers and the transformers library in [`check/ref/fl
 | Patches, after four steps | 0.999975 | 0.00702 |
 | First step of a change | 0.999999 | 0.00130 |
 
-With jitNN's own Metal kernels, a step of the painter took 39 s and developing 14 s. "Stop" waits for the step it is at, here up to 10 s, and longer for a change.
+With jitNN's own Metal kernels, a step of the painter took 39 s and developing 14 s. "Stop" waits for the step it is at, here up to 10 s, and longer for a change or an enlargement.
 
 ## Who works when, and where
 

@@ -13,13 +13,13 @@ import ai.beestream.jitnn.Autocast;
 import ai.beestream.jitnn.DType;
 import ai.beestream.jitnn.F;
 import ai.beestream.jitnn.Grad;
+import ai.beestream.jitnn.JitnnRuntime;
 import ai.beestream.jitnn.Tensor;
 import ai.beestream.jitnn.ops.FlashAttention;
 
 /**
  * The image transformer of FLUX.3 Image klein. The words, the noisy picture and an earlier picture first have five layers each for themselves, then 28 in
  * common. Its patches are those of {@link Painter}. It is told not only how noisy the picture is, but also how noisy it will be after this look.
- * It runs on CUDA only.
  */
 final class Flux3Painter {
 
@@ -130,11 +130,16 @@ final class Flux3Painter {
         Tensor half = by.half();
         Tensor asked = Flux3Layer.ask(x, half, weight(at + "q_proj"), weight(at + "k_proj"), weight(at + "v_proj"), weights.get(at + "norm.query_norm.scale"), weights.get(at + "norm.key_norm.scale"),
                 turn[0], turn[1], second, third);
-        Tensor seen;
-        try (var _ = Autocast.enableHalf()) {
-            seen = FlashAttention.packed(asked, HEADS, null, false, (float) (1 / Math.sqrt(WIDTH / HEADS)));
+        return Flux3Layer.answer(x, half, seen(asked), weight(at + "attn_out"), weight(at + "mlp_in"), weight(at + "mlp_out"), second, third);
+    }
+
+    private static Tensor seen(Tensor asked) {
+        if (JitnnRuntime.onMetal()) {
+            return Metal.packedAttention(asked).half();
         }
-        return Flux3Layer.answer(x, half, seen, weight(at + "attn_out"), weight(at + "mlp_in"), weight(at + "mlp_out"), second, third);
+        try (var _ = Autocast.enableHalf()) {
+            return FlashAttention.packed(asked, HEADS, null, false, (float) (1 / Math.sqrt(WIDTH / HEADS)));
+        }
     }
 
     private Tensor weight(String name) {

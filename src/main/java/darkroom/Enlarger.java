@@ -11,7 +11,7 @@ import ai.beestream.jitnn.Tensor;
 
 /**
  * Kandinsky ImageSR 2.0 Flash: looks once at an enlarged and therefore blurred picture, and says in which direction the sharp one lies. It works on
- * points of {@link Scanner}, four of them at a time, and each place sees only the 31 x 31 places around it. Needs an NVIDIA GPU.
+ * points of {@link Scanner}, four of them at a time, and each place sees only the 31 x 31 places around it.
  */
 final class Enlarger {
 

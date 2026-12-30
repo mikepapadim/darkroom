@@ -46,7 +46,6 @@ public class Studio {
     private static final Pattern REFUSED = Pattern.compile("\\b(nude|nudes|naked|nsfw|porn\\w*|sex|sexy|sexual\\w*|erotic\\w*|topless|hentai|genital\\w*|lingerie|undress\\w*)\\b", Pattern.CASE_INSENSITIVE);
 
     private static final String GPU = gpu();
-    private static final boolean NVIDIA = !Mac.HERE && !GPU.isEmpty();
 
     /** The name of the NVIDIA GPU as the driver tells it, or of the chip of a Mac, or nothing. */
     private static String gpu() {
@@ -96,15 +95,11 @@ public class Studio {
         }
     }
 
-    /**
-     * What the page asks for until it may paint.
-     *
-     * @param nvidia whether this computer can make a finished picture larger, and paint with FLUX.3; both were written for GPUs of NVIDIA
-     */
-    public record Status(boolean ready, String text, String problem, String gpu, boolean nvidia) {
+    /** What the page asks for until it may paint. */
+    public record Status(boolean ready, String text, String problem, String gpu) {
 
         Status(boolean ready, String text, String problem) {
-            this(ready, text, problem, GPU, NVIDIA);
+            this(ready, text, problem, GPU);
         }
     }
 
@@ -213,9 +208,6 @@ public class Studio {
         if (earlier != null && (!artist.changes || larger || share != null || order.to() != null)) {
             artist = Artist.FLUX_2;
         }
-        if (artist == Artist.FLUX_3 && !NVIDIA) {
-            return Multi.createFrom().item(problem("FLUX.3 needs a GPU of NVIDIA."));
-        }
         if (!artist.licence.isEmpty() && !Boolean.TRUE.equals(order.agreed()) && !artist.files.stream().allMatch(Files::there)) {
             return Multi.createFrom().item(problem("Agree to the " + artist.licence + " first."));
         }
@@ -253,9 +245,6 @@ public class Studio {
             made = Print.made(GALLERY.resolve(order.from()));
         } catch (IOException e) {
             return Multi.createFrom().item(problem("This picture is not in the gallery."));
-        }
-        if (!NVIDIA) {
-            return Multi.createFrom().item(problem("Enlarging needs a GPU of NVIDIA."));
         }
         if (order.times() != 2 && order.times() != 4 || !Enlargement.fits(made.frame().height(), made.frame().width(), order.times())) {
             return Multi.createFrom().item(problem("This picture cannot be made that large."));
