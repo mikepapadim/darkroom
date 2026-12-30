@@ -183,6 +183,7 @@ This has only been run on an M3 Pro with 36 GB so far, on macOS 26.
 
 The page has a monitor with the load, memory and power of the GPU, the load of the CPU, and the memory of Java. Its numbers come from
 [Quarkus](https://quarkus.io/guides/telemetry-micrometer) at `/q/metrics`, in the Prometheus format, with the time of each step as `darkroom_step_seconds`.
+It also shows how long one step of painting takes, the energy the GPU took for a picture, how many plans jitNN compiled from Java for the GPU, how many kernels ran, and how fast Darkroom started.
 The GPU's numbers count all programs; Java reads them from NVIDIA's library, which comes with the driver, or asks macOS, which does not tell the heat and the power.
 
 `PORT` changes the port, `GPU_MEMORY` (6GB) how much of the GPU Java may use, and `DARKROOM_FOLDER` where the networks are.

@@ -601,9 +601,13 @@
             tile('CPU load', m('process_cpu_usage'), 1, percent);
             tile('Java heap', m('jvm_memory_used_bytes', 'area="heap"'), m('jvm_memory_max_bytes', 'area="heap"') || 1, giga);
             tile('Whole process', m('darkroom_process_memory_bytes'), 24 * GB, giga);
+            tile('Paint step', m('darkroom_paint_step_last_seconds'), 1, v => v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(1) + ' s');
+            tile('Energy per picture', m('darkroom_picture_energy_joules') / 3600, .5, v => v.toFixed(2) + ' Wh');
+            const mode = ['JVM', 'Leyden', 'native'].find(x => Number.isFinite(m('darkroom_start_seconds', `mode="${x}"`)));
             const requests = m('http_server_requests_seconds_count'), pictures = m('darkroom_step_seconds_count', 'step="develop"'), up = m('process_uptime_seconds');
             const facts = {'GPU heat': [m('darkroom_gpu_temperature_celsius'), v => v + ' °C'], 'Threads': [m('jvm_threads_live_threads'), v => v], 'GC pauses': [m('jvm_gc_pause_seconds_sum') || 0, v => v.toFixed(2) + ' s'],
-                'Requests': [requests, v => v], 'Pictures': [pictures || 0, v => v], 'Running for': [up, v => v < 90 ? Math.round(v) + ' s' : v < 5400 ? Math.round(v / 60) + ' min' : (v / 3600).toFixed(1) + ' h']};
+                'Requests': [requests, v => v], 'Pictures': [pictures || 0, v => v], 'Running for': [up, v => v < 90 ? Math.round(v) + ' s' : v < 5400 ? Math.round(v / 60) + ' min' : (v / 3600).toFixed(1) + ' h'],
+                'GPU plans': [m('darkroom_gpu_plans_compiled_total'), v => v], 'Kernels run': [m('darkroom_gpu_kernel_launches_total'), v => v.toLocaleString('en')], [(mode === 'native' ? 'Native' : mode) + ' start']: [m('darkroom_start_seconds'), v => v.toFixed(2) + ' s']};
             $('facts').replaceChildren(...Object.entries(facts).filter(([, [v]]) => Number.isFinite(v)).map(([k, [v, show]]) => {
                 const row = document.createElement('div'); row.append(Object.assign(document.createElement('dt'), {textContent: k}), Object.assign(document.createElement('dd'), {textContent: show(v)})); return row;
             }));
