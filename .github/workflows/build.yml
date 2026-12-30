@@ -5,11 +5,17 @@ on:
   pull_request:
 permissions:
   contents: read
+# a new push to a pull request stops the build of the push before it
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # GitHub is often short of Macs and fails the job after 15 minutes, so only pull requests ask for one
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
