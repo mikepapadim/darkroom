@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>demo</groupId>
     <artifactId>darkroom</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <name>Darkroom: type an idea, get a photograph, in Java on the GPU</name>
 
     <properties>
