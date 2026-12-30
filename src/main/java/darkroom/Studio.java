@@ -95,11 +95,18 @@ public class Studio {
         }
     }
 
-    /** What the page asks for until it may paint. */
-    public record Status(boolean ready, String text, String problem, String gpu) {
+    /** Whether this computer can make a thing in 3D: {@link Together} is only written for GPUs of NVIDIA. */
+    private static final boolean SCULPTS = !Mac.HERE && !GPU.isEmpty();
+
+    /**
+     * What the page asks for until it may paint.
+     *
+     * @param sculpts whether there is "Make it 3D"
+     */
+    public record Status(boolean ready, String text, String problem, String gpu, boolean sculpts) {
 
         Status(boolean ready, String text, String problem) {
-            this(ready, text, problem, GPU);
+            this(ready, text, problem, GPU, SCULPTS);
         }
     }
 
@@ -289,8 +296,8 @@ public class Studio {
         } catch (IOException e) {
             return Multi.createFrom().item(problem("This picture cannot stand in space: Darkroom no longer has its patches."));
         }
-        if (!NVIDIA) {
-            return Multi.createFrom().item(problem("This needs a GPU of NVIDIA."));
+        if (!SCULPTS) {
+            return Multi.createFrom().item(problem("Make it 3D needs a GPU of NVIDIA."));
         }
         if (!Boolean.TRUE.equals(order.agreed()) && !Files.TO_SCULPT.stream().allMatch(Files::there)) {
             return Multi.createFrom().item(problem("Agree to the DINOv3 License first."));

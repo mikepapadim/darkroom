@@ -418,7 +418,7 @@
         if (drafts.includes(name)) more.push(Object.assign(document.createElement('button'), {textContent: 'All drafts', onclick: choose}));
         if (current === name || can) more.push(Object.assign(document.createElement('button'), {textContent: 'Film', title: 'Turn this picture into another one, and watch', onclick: () => { if (!$('go').disabled) pick(name); }}));
         const back = () => { saved(url, name, text, small, can); changeable(can || current === name ? name : null); };
-        if (nvidia && (current === name || can)) {
+        if (sculpts && (current === name || can)) {
             const there = () => known.find(p => p.name === name)?.solid;
             more.push(Object.assign(document.createElement('button'), {textContent: there() ? 'Show in 3D' : 'Make it 3D', title: 'Takes the main thing out of the picture, so that you can walk around it', onclick: () => {
                 if ($('go').disabled) return;
@@ -442,7 +442,7 @@
             Object.assign(button('I agree', () => { store('agreed3d', 'dinov3'); if (!$('go').disabled) make({from: name, solid: true, agreed: true}); }), {className: 'main'}), button('Back', back));
     }
     // how much larger; the two answers take the place of the other buttons for a moment
-    const MOST = 2 ** 24;
+    const MOST = 2 ** 24; let sculpts = false;
     function sizes(name, back) {
         const {naturalWidth: w, naturalHeight: h} = $('sharp'), button = (textContent, onclick) => Object.assign(document.createElement('button'), {textContent, onclick});
         const large = [2, 4].filter(times => w * h * times * times <= MOST).map(times => button(`${times}x, ${w * times} \u00d7 ${h * times}`, () => { if (!$('go').disabled) make({from: name, times}); }));
@@ -683,6 +683,7 @@
             $('status').textContent = s.problem || s.text;
             if (s.problem) return;
         }
+        sculpts = s.sculpts;
         if (store('painter') === 'flux3') { painter('flux3').checked = true; $('painter').onchange(); }
         if (s.gpu) $('card').textContent = s.gpu.replace('NVIDIA GeForce ', '');
         if ($('go').disabled) { $('go').disabled = false; $('status').textContent = ''; }

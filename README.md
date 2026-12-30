@@ -54,7 +54,7 @@ The fox shows the limits: its back has colours that no fox has. "Sculpt again" t
 
 | From a picture of 1024 x 1024, on an RTX 4090 | |
 |---|---:|
-| The first thing, and the next ones | 23.5 to 24.0 s, 17.7 to 18.1 s |
+| The first thing, and the next ones | 24 to 25 s, 17.6 to 18.1 s |
 | Of a next one: cut out, look, sculpt, cast | 6.1 + 1.3 + 9.3 + 1.1 s |
 
 This has only been run on an RTX 4090 so far, with Java held to 6 GB of it. It asks for 6.2 GB of free memory, for the painter; the sculptor itself took 2.5 GB. The native image gave the same splats for two things, byte for byte, but took 29 s for
