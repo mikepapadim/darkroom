@@ -17,6 +17,9 @@
 //DEPS com.qxotic:jinfer-qwen35:0.4.1
 //DEPS com.qxotic:jam-native:0.4.1
 //SOURCES src/main/java/darkroom/Artist.java
+//SOURCES src/main/java/darkroom/Blocks.java
+//SOURCES src/main/java/darkroom/Caster.java
+//SOURCES src/main/java/darkroom/Cutout.java
 //SOURCES src/main/java/darkroom/Developer.java
 //SOURCES src/main/java/darkroom/Enlargement.java
 //SOURCES src/main/java/darkroom/Enlarger.java
@@ -26,6 +29,7 @@
 //SOURCES src/main/java/darkroom/Flux3Painter.java
 //SOURCES src/main/java/darkroom/Frame.java
 //SOURCES src/main/java/darkroom/Gpu.java
+//SOURCES src/main/java/darkroom/Halves.java
 //SOURCES src/main/java/darkroom/Kernels.java
 //SOURCES src/main/java/darkroom/Layers.java
 //SOURCES src/main/java/darkroom/Mac.java
@@ -44,16 +48,22 @@
 //SOURCES src/main/java/darkroom/PromptReader.java
 //SOURCES src/main/java/darkroom/Repaint.java
 //SOURCES src/main/java/darkroom/Scanner.java
+//SOURCES src/main/java/darkroom/Sculptor.java
+//SOURCES src/main/java/darkroom/Sight.java
+//SOURCES src/main/java/darkroom/Statue.java
 //SOURCES src/main/java/darkroom/Studio.java
+//SOURCES src/main/java/darkroom/Together.java
 //SOURCES src/main/java/darkroom/Weights.java
 //SOURCES src/main/java/darkroom/Windows.java
 //SOURCES src/main/java/darkroom/Writer.java
 //SOURCES src/main/java/darkroom/Main.java
 //FILES application.properties=src/main/resources/application.properties
 //FILES preview.txt=src/main/resources/preview.txt
+//FILES places.bin=src/main/resources/places.bin
 //FILES META-INF/resources/jinfer.png=src/main/resources/META-INF/resources/jinfer.png
 //FILES META-INF/resources/jitnn.svg=src/main/resources/META-INF/resources/jitnn.svg
 //FILES META-INF/resources/tornadovm.png=src/main/resources/META-INF/resources/tornadovm.png
 //FILES META-INF/resources/figtree.woff2=src/main/resources/META-INF/resources/figtree.woff2
 //FILES META-INF/resources/index.html=src/main/resources/META-INF/resources/index.html
+//FILES META-INF/resources/object.js=src/main/resources/META-INF/resources/object.js
 //RUNTIME_OPTIONS --add-opens=java.base/java.lang=ALL-UNNAMED --enable-native-access=ALL-UNNAMED --add-modules=jdk.incubator.vector -Xmx12g -XX:MaxDirectMemorySize=24g -XX:+UnlockExperimentalVMOptions -XX:+IgnoreUnrecognizedVMOptions -XX:-EnableJVMCI

@@ -10,14 +10,31 @@ import ai.beestream.jitnn.Grad;
 import ai.beestream.jitnn.JitnnRuntime;
 import ai.beestream.jitnn.Tensor;
 
-/** The way back from {@link Developer}: scans a picture into points, with the encoder of FLUX.1. */
+/** The way back from {@link Developer}: scans a picture into points, with the encoder of FLUX.1 or FLUX.2. */
 final class Scanner extends Layers {
 
     Scanner(Path file) throws IOException {
-        super(file, "encoder.");
+        super(file, "encoder.", "quant_conv.", "bn.running");
     }
 
-    /** Pictures of one shape, [3, rows, cols] from -1 to 1, to points [16, rows / 8, cols / 8]. */
+    /** One picture, [3, rows, cols] from -1 to 1, to patches as {@link Painter} sees them, [rows / 16 * cols / 16, 128]. Only with FLUX.2. */
+    float[] patches(float[] picture, int rows, int cols) {
+        float[] points = scan(new float[][] {picture}, rows, cols)[0];
+        float[] mean = weights.get("bn.running_mean").values();
+        float[] spread = weights.get("bn.running_var").values();
+        int across = cols / 16;
+        var patches = new float[points.length];
+        for (int i = 0; i < patches.length; i++) {
+            int number = i % Painter.CHANNELS;
+            int patch = i / Painter.CHANNELS;
+            int row = patch / across * 2 + number / 2 % 2;
+            int col = patch % across * 2 + number % 2;
+            patches[i] = (points[(number / 4 * (rows / 8) + row) * (cols / 8) + col] - mean[number]) / (float) Math.sqrt(spread[number] + 1e-5);
+        }
+        return patches;
+    }
+
+    /** Pictures of one shape, [3, rows, cols] from -1 to 1, to points [16, rows / 8, cols / 8], or 32 with FLUX.2. */
     float[][] scan(float[][] pictures, int rows, int cols) {
         var points = new float[pictures.length][];
         var kept = new HashMap<String, Tensor>();
@@ -40,8 +57,11 @@ final class Scanner extends Layers {
                         }
                     }
                     x = halfNormConv(halfMiddle(x, "encoder.", kept), "encoder.conv_norm_out", "encoder.conv_out", null, kept);
-                    // 16 likeliest values, then 16 for how sure they are, which nobody needs here
-                    return x.to(DType.F32).narrow(1, 0, 16);
+                    if (weights.containsKey("quant_conv.weight")) {
+                        x = halfConv(x, "quant_conv", kept);
+                    }
+                    // the likeliest values, then as many for how sure they are, which nobody needs here
+                    return x.to(DType.F32).narrow(1, 0, x.dim(1) / 2);
                 }).toFloatArray();
             }
         } finally {

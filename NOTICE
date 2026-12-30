@@ -24,7 +24,21 @@ Kandinsky ImageSR 2.0 Flash, Kandinsky Lab, MIT License; GGUF version by the sam
 enlarged in Enlargement.java follow the publishers' code
 Autoencoder of FLUX.1 [schnell], Black Forest Labs, Apache License 2.0
 
-src/main/java/darkroom/Nearby.java is adapted from FlashMma.java of jitNN, Beestream AI, Apache License 2.0: its keys lie in a window around each place here.
+TripoSplat, VAST, only if you press "Make it 3D". Sculptor.java, Caster.java and Blocks.java are Java versions of parts of the publishers' code
+(https://github.com/VAST-AI-Research/TripoSplat), and src/main/resources/places.bin holds the points that this code spreads the rows of an idea over. Code and weights:
+  MIT License. Copyright (c) 2026 VAST
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the
+  Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software,
+  and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be
+  included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+  LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+  ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+  OTHER DEALINGS IN THE SOFTWARE.
+DINOv3 ViT-H/16+, Meta, only if you press "Make it 3D" and agree to its licence, the DINOv3 License (https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md).
+Darkroom does not contain or pass on this model; it is downloaded from the page of TripoSplat.
+
+src/main/java/darkroom/Nearby.java and Together.java are adapted from FlashMma.java of jitNN, Beestream AI, Apache License 2.0. In Nearby, the keys lie in a window around
+each place; in Together, 128 rows share each reading of the keys, and one row can stand for many.
 
 src/main/resources/preview.txt was fitted with the encoder of FLUX.2 klein 4B on eight pictures made with that model.
 

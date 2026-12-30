@@ -55,6 +55,8 @@
     /* a close look: one pixel of the picture for each of the screen, around the pointer */
     #print.near img { transform: scale(var(--near)); transform-origin: var(--x) var(--y); } #print.near { cursor: move; touch-action: none; }
     /* a film from one picture to another */
+    /* the thing from the picture, in space */
+    #space { position: absolute; inset: 0; background: radial-gradient(90% 75% at 50% 42%, #3a1a13, var(--ground) 78%); } #space[hidden] { display: none; } #space canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; } #space canvas:active { cursor: grabbing; }
     #reel { position: absolute; inset: 0; width: 100%; height: 100%; } #reel[hidden] { display: none; } #print:fullscreen #reel { object-fit: contain; }
     /* all pictures on one table */
     #all { background: none; color: #ffb39f; font-weight: 600; font-size: 14px; padding: 2px 8px; margin-top: auto; } #all:hover { color: #fff; } #all[hidden] { display: none; } #all + #wall { margin-top: -6px; }
@@ -104,7 +106,7 @@
         <div id="ideas"></div>
     </section>
     <section id="stage">
-        <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""><img id="before" alt=""><input id="slide" type="range" min="0" max="100" value="50" step="0.5" hidden aria-label="Before and after"><canvas id="paint" hidden></canvas><canvas id="reel" hidden></canvas><div id="sheet" hidden></div></div></div>
+        <div id="paper"><img id="glow" alt=""><div id="print"><img id="rough" alt=""><img id="sharp" alt=""><img id="before" alt=""><input id="slide" type="range" min="0" max="100" value="50" step="0.5" hidden aria-label="Before and after"><canvas id="paint" hidden></canvas><canvas id="reel" hidden></canvas><div id="space" hidden></div><div id="sheet" hidden></div></div></div>
         <div id="steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div id="status" role="status"></div>
         <div id="story"></div>
@@ -156,6 +158,7 @@
     function shape(ratio) { $('stage').style.setProperty('--shape', ratio); }
     const chosen = name => document.querySelector(`[name=${name}]:checked`).value;
     function show(img, src, wet) {
+        flat();
         $('paper').classList.toggle('wet', wet);
         for (const other of [$('rough'), $('sharp')]) other.classList.toggle('on', other === img);
         img.onload = () => shape(img.naturalWidth / img.naturalHeight);
@@ -189,6 +192,43 @@
         const box = $('print').getBoundingClientRect(), part = (v, from, all) => Math.min(100, Math.max(0, (v - from) / all * 100));
         eye.x = part(e.clientX, box.left, box.width); eye.y = part(e.clientY, box.top, box.height); aim();
     });
+    // the thing from a picture in space, and back to the flat picture
+    let solid = null;
+    function flat() { solid?.stop(); solid = null; $('space').hidden = true; $('space').replaceChildren(); }
+    async function space(name, text, back) {
+        flat(); near(false); pair(null); brush(false);
+        const [answer, picture] = await Promise.all([fetch('api/object/' + name), load('api/picture/' + name)]);
+        if (!answer.ok) throw new Error('The thing from this picture is no longer there.');
+        const [{show: stand}, spots] = await Promise.all([import('./object.js'), answer.arrayBuffer()]), canvas = Object.assign(document.createElement('canvas'), {tabIndex: 0, ariaLabel: 'The thing from the picture. Turn it with the mouse or the arrow keys'});
+        $('space').append(canvas); $('space').hidden = false;
+        try { solid = stand(canvas, spots, picture, answer.headers.get('X-Box').split(' ').map(Number), still); } catch (e) { flat(); throw e; }
+        $('change').hidden = true; canvas.focus({preventScroll: true});
+        const button = (textContent, onclick) => Object.assign(document.createElement('button'), {textContent, onclick});
+        $('status').replaceChildren(text || 'Turn it with the mouse', button('Again', () => solid.play()), ...(CLIP ? [Object.assign(button('Save film', e => film(solid, canvas, e.target)), {className: 'main'})] : []),
+            Object.assign(document.createElement('a'), {href: 'api/object/' + name, download: 'darkroom-' + name.replace('.png', '.splat'), textContent: 'Save', title: 'As a file of Gaussian splats, for other viewers'}), button('Full screen', () => $('print').requestFullscreen()), button('Back', () => { flat(); back(); }));
+    }
+    // films the thing while it rises from the paper and turns around once
+    async function film(thing, canvas, button) {
+        const seconds = 12, side = 2 * Math.round(Math.min(1080, canvas.width, canvas.height) / 2), sheet = Object.assign(document.createElement('canvas'), {width: side, height: side}), c = sheet.getContext('2d');
+        button.disabled = true;
+        try {
+            const recorder = new MediaRecorder(sheet.captureStream(30), {mimeType: CLIP, videoBitsPerSecond: 12e6}), parts = [], end = new Promise(done => recorder.onstop = done);
+            recorder.ondataavailable = e => parts.push(e.data);
+            await new Promise(done => thing.play(seconds - 3.4, t => {
+                const size = Math.round(Math.max(13, side / 38)), wide = canvas.width / canvas.height, cut = Math.min(canvas.width, canvas.height);
+                c.fillStyle = '#0b0807'; c.fillRect(0, 0, side, side); const glow = c.createRadialGradient(side / 2, side * .42, 0, side / 2, side * .42, side * .7); glow.addColorStop(0, '#3a1a13'); glow.addColorStop(1, '#0b0807'); c.fillStyle = glow; c.fillRect(0, 0, side, side);
+                c.drawImage(canvas, (canvas.width - cut) / 2, (canvas.height - cut) / 2, cut, cut, 0, 0, side, side);
+                c.font = `600 ${size}px Figtree, sans-serif`; c.fillStyle = '#fff'; c.shadowColor = '#000'; c.shadowBlur = size / 2; c.fillText('AI-generated, sculpted by Java, Darkroom', size, side - size); c.shadowBlur = 0;
+                if (recorder.state === 'inactive' && t < 1) recorder.start();
+                button.textContent = 'Filming, ' + Math.max(0, Math.ceil(seconds - t)) + ' s';
+                if (t >= seconds) done(); return t < seconds;
+            }));
+            recorder.stop(); await end;
+            const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob(parts, {type: CLIP.split(';')[0]})), download: 'darkroom-object-' + Date.now() + (CLIP.includes('mp4') ? '.mp4' : '.webm')});
+            a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); button.textContent = 'Save film';
+        } catch (e) { button.textContent = 'No film: ' + e.message; }
+        button.disabled = false;
+    }
     // a film: the pictures on the way from one to another, with a short cross-fade from each to the next
     let reel = null;
     const HOLD = .9, NEXT = .5, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -377,6 +417,14 @@
         if (small) more.push(Object.assign(document.createElement('button'), {className: 'main', textContent: 'Print it large', onclick: () => { if (!$('go').disabled) make({from: name, larger: true, seed: +/-(\d+)/.exec(name)[1]}); }}));
         if (drafts.includes(name)) more.push(Object.assign(document.createElement('button'), {textContent: 'All drafts', onclick: choose}));
         if (current === name || can) more.push(Object.assign(document.createElement('button'), {textContent: 'Film', title: 'Turn this picture into another one, and watch', onclick: () => { if (!$('go').disabled) pick(name); }}));
+        const back = () => { saved(url, name, text, small, can); changeable(can || current === name ? name : null); };
+        if (nvidia && (current === name || can)) {
+            const there = () => known.find(p => p.name === name)?.solid;
+            more.push(Object.assign(document.createElement('button'), {textContent: there() ? 'Show in 3D' : 'Make it 3D', title: 'Takes the main thing out of the picture, so that you can walk around it', onclick: () => {
+                if ($('go').disabled) return;
+                if (there()) space(name, '', back).catch(e => { back(); $('status').prepend(e.message); }); else if (yes3d()) make({from: name, solid: true, agreed: true}); else ask3d(name, back);
+            }}));
+        }
         const enlarge = Object.assign(document.createElement('button'), {textContent: 'Enlarge', title: 'Two or four times as wide and as high, with finer detail', hidden: true, onclick: () => { if (!$('go').disabled) sizes(name, () => saved(url, name, text, small, can)); }});
         const closer = Object.assign(document.createElement('button'), {textContent: 'Look closely', ariaPressed: false, hidden: true, onclick: () => { near(!eye); closer.ariaPressed = !!eye; }});
         more.push(enlarge, closer);
@@ -385,6 +433,13 @@
             enlarge.hidden = !name || 4 * pixels > MOST; closer.hidden = pixels < 2 ** 21;
         }, () => {});
         $('status').replaceChildren(text, ...more, a, Object.assign(document.createElement('button'), {textContent: 'Full screen', onclick: () => $('print').requestFullscreen()}));
+    }
+    // one of the networks that make things in space has a licence of its own
+    const yes3d = () => store('agreed3d') === 'dinov3';
+    function ask3d(name, back) {
+        const button = (textContent, onclick) => Object.assign(document.createElement('button'), {textContent, onclick});
+        $('status').replaceChildren('This needs 3 GB more, once. One of its networks, DINOv3 by Meta, has a licence of its own.', Object.assign(document.createElement('a'), {href: 'https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md', target: '_blank', rel: 'noopener', textContent: 'Read it'}),
+            Object.assign(button('I agree', () => { store('agreed3d', 'dinov3'); if (!$('go').disabled) make({from: name, solid: true, agreed: true}); }), {className: 'main'}), button('Back', back));
     }
     // how much larger; the two answers take the place of the other buttons for a moment
     const MOST = 2 ** 24;
@@ -450,11 +505,12 @@
     }
     $('prompt').addEventListener('input', soon);
     // the line on the right shows who works for this picture: what each of the three steps is called, its library and its network
-    const STEPS = {flux: 4, moss: 4, flux3: 8};
+    const SCULPT = 20, STEPS = {flux: 4, moss: 4, flux3: 8};
     const WHO = {
         flux: [['Read', 'jitNN', 'Qwen3 4B'], ['Paint', 'jitNN', 'FLUX.2 klein 4B'], ['Develop', 'jitNN', 'FLUX.2 decoder']],
         moss: [['Read', 'jinfer', 'Qwen3.5 9B'], ['Paint', 'jitNN', 'MOSS-Image 5B'], ['Develop', 'jitNN', 'FLUX.2 decoder']],
         flux3: [['Read', 'jitNN', 'Qwen3-VL 4B'], ['Paint', 'jitNN', 'FLUX.3 klein 6B'], ['Develop', 'jitNN', 'FLUX.2 decoder']],
+        solid: [['Cut out', 'jitNN', 'FLUX.2 klein 4B'], ['Sculpt', 'jitNN', 'DINOv3, TripoSplat'], ['Cast', 'jitNN', 'TripoSplat decoder']],
         enlarge: [['Scan', 'jitNN', 'FLUX.1 encoder'], ['Sharpen', 'jitNN', 'Kandinsky ImageSR 2B'], ['Develop', 'jitNN', 'FLUX.1 decoder']],
     };
     function line(who) {
@@ -490,7 +546,7 @@
         order = {...wanted, id: Date.now() + '-' + Math.random().toString(36).slice(2)};
         const keys = document.activeElement === $('go'), small = little, could = current === order.from;
         $('go').hidden = true; $('stop').hidden = $('stop').disabled = false; $('stop').textContent = 'Stop'; if (keys) $('stop').focus();
-        const began = performance.now(); let now = 'Starting'; line(order.times ? 'enlarge' : order.painter || 'flux');
+        const began = performance.now(); let now = 'Starting'; line(order.solid ? 'solid' : order.times ? 'enlarge' : order.painter || 'flux');
         $('go').disabled = $('describe').disabled = true;
         const steps = STEPS[order.painter || 'flux'];
         const earlier = order.from && 'api/picture/' + order.from; pair(null); brush(false); pick(null); $('mark').disabled = true; tell(null); $('apply').disabled = true; lay(order.count || 0); if (order.shape) shape({wide: 7 / 4, tall: 4 / 7}[order.shape] || 1); if (order.count) { changeable(null); $('glow').classList.remove('on'); }
@@ -499,23 +555,27 @@
         const clock = setInterval(() => $('status').textContent = now + ', ' + ((performance.now() - began) / 1000).toFixed(0) + ' s', 200);
         try {
             const seed = $('seed').value.trim();
-            const answer = await fetch(order.times ? 'api/enlarge' : 'api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({seed: /^\d+$/.test(seed) ? +seed : null, ...order})});
+            const answer = await fetch(order.solid ? 'api/object' : order.times ? 'api/enlarge' : 'api/paint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(order.solid ? {from: order.from, agreed: order.agreed, id: order.id} : {seed: /^\d+$/.test(seed) ? +seed : null, ...order})});
             let end, stopped; const between = [];
             await lines(answer, news => {
                 if (news.problem) throw new Error(news.problem);
                 if (news.stage === 'Stopped') { stopped = true; return; }
                 if (order.to && news.preview && news.stage !== 'Painting') { between[news.draft] = news.preview; if (news.stage === 'Done') end = news; }
                 const which = order.count ? ' draft ' + (news.draft + 1) : order.to ? ' picture ' + (news.draft + 1) + ' of 7' : '';
-                now = order.to && news.stage === 'Painting' ? news.stage + which : news.stage === 'Painting' ? 'Painting' + which + ', step ' + Math.min(steps, news.step + 1) + ' of ' + steps : news.stage === 'Developing' ? news.stage + which : news.stage;
-                if (news.stage !== 'Developed') work({'Reading your words': 's-read', 'Scanning': 's-read', 'Painting': 's-paint', 'Sharpening': 's-paint', 'Developing': 's-develop'}[news.stage] || null);
-                progress(order.times ? news.step || (news.stage === 'Scanning' ? 0 : -1) : news.stage === 'Painting' ? 1 + (order.to ? Math.floor(news.draft / 2) : order.count ? news.draft : Math.min(3, Math.floor(news.step * 4 / steps))) : {'Reading your words': 0, 'Developing': 5, 'Developed': 5}[news.stage] ?? -1);
+                now = news.stage === 'Sculpting' ? 'Sculpting, step ' + (news.step + 1) + ' of ' + SCULPT : order.to && news.stage === 'Painting' ? news.stage + which : news.stage === 'Painting' ? 'Painting' + which + ', step ' + Math.min(steps, news.step + 1) + ' of ' + steps : news.stage === 'Developing' ? news.stage + which : news.stage;
+                if (news.stage !== 'Developed') work({'Reading your words': 's-read', 'Scanning': 's-read', 'Painting': 's-paint', 'Sharpening': 's-paint', 'Developing': 's-develop', 'Cutting out': 's-read', 'Looking at it': 's-paint', 'Sculpting': 's-paint', 'Casting': 's-develop'}[news.stage] || null);
+                progress(order.solid ? {'Cutting out': 0, 'Looking at it': 1, 'Casting': 5}[news.stage] ?? (news.stage === 'Sculpting' ? 1 + Math.floor(news.step * 4 / SCULPT) : -1) : order.times ? news.step || (news.stage === 'Scanning' ? 0 : -1) : news.stage === 'Painting' ? 1 + (order.to ? Math.floor(news.draft / 2) : order.count ? news.draft : Math.min(3, Math.floor(news.step * 4 / steps))) : {'Reading your words': 0, 'Developing': 5, 'Developed': 5}[news.stage] ?? -1);
                 if (news.preview) order.count ? draft(news.draft, news.preview, true) : show($('rough'), news.preview, true);
                 if (news.file) { end = news; if (order.count) { draft(news.draft, 'api/picture/' + news.file, false); drafts[news.draft] = news.file; } }
             });
             if (stopped) throw new Error('Stopped.');
             if (!end) throw new Error('No picture came back.');
             clearInterval(clock);
-            if (order.to) {
+            if (order.solid) {
+                show($('sharp'), earlier, false); await wall();
+                await space(order.from, end.seconds + ' s', () => { saved(earlier, order.from, '', small, true); changeable(order.from); });
+                shown = order.from;
+            } else if (order.to) {
                 const pictures = await Promise.all([earlier, ...between, 'api/picture/' + order.to].map(load));
                 show($('sharp'), 'api/picture/' + order.to, false); changeable(null); play(pictures);
                 const button = (text, onclick) => Object.assign(document.createElement('button'), {textContent: text, onclick});
@@ -524,7 +584,7 @@
                 show($('sharp'), 'api/picture/' + end.file, false); shown = end.file; pair(earlier); changeable(order.times ? null : end.file); $('how').value = '';
                 saved('api/picture/' + end.file, end.file, end.seconds + (order.times ? ' s' : ' s, seed ' + end.seed), order.from ? small && !order.larger && !order.times : order.size < 1024, !order.times);
             }
-            wall();
+            if (!order.solid) wall();
         } catch (e) {
             clearInterval(clock);
             $('status').textContent = e.message; lay(0); $('paper').classList.remove('wet');
