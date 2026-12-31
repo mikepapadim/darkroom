@@ -11,10 +11,12 @@ jbang darkroom@mikepapadim
 
 On Linux or Windows with an NVIDIA GPU of 8 GB, or on a Mac with an Apple chip; [what else it needs](#run-it).
 
-![Four drafts of a purple tornado rising from a coffee cup develop in red darkroom light. One is printed large, then a sentence turns it into a stormy night with lightning. Beside it, the page shows which library works, and live numbers from Quarkus](media/java-tornado.gif)
+![A baby dragon comes out of red darkroom light, is enlarged 4 times until the scales around its eye are sharp, then rises from the paper as a 3D thing and turns around](media/dragon.gif)
 
-[The video](media/java-tornado.mp4), with the waiting at 8 times the speed: four drafts in 23.7 s, a large print of the best in 16.6 s, and "Make it a stormy night with
-bright lightning in the sky" in 27.2 s, on an RTX 3070. [An older one](media/darkroom.mp4) has a library in a tree and an old fisherman, on the first version of the page.
+[The video](media/dragon.mp4) shows it on the page, on an RTX 4090 that had already made one picture: painted in 3.2 s, [enlarged](#enlarge-it) to 4096 x 4096 in 11.7 s, and
+[made 3D](#make-it-3d) in 18.9 s. Long waits are sped up, and say by how much. The 3D dragon is made from the picture of 1024 x 1024, not from the enlarged one.
+Older ones: [a tornado in a coffee cup](media/java-tornado.mp4), with four drafts, a large print and a change by a sentence, on an RTX 3070; and
+[a library in a tree and an old fisherman](media/darkroom.mp4), on the first version of the page.
 
 Four neural networks make a picture in one Java process: three on the GPU, and one on the CPU. No Python, no cloud:
 
